@@ -106,10 +106,12 @@ ADMIN_CORS=http://localhost:5173,http://localhost:9000
 AUTH_CORS=http://localhost:3000,http://localhost:5173,http://localhost:9000
 JWT_SECRET=<long-random-string>
 COOKIE_SECRET=<another-long-random-string>
+REDIS_URL=redis://localhost:6379
 SEED_DEMO_PASSWORD=<demo-password>
 ```
 
 - `3000` is the storefront's Next.js dev server; `5173` and `9000` serve the Medusa admin.
+- `REDIS_URL` stores sessions in Redis (7 days) and turns on the Redis event bus (`src/config/redis.ts`). Without it, development keeps sessions in memory and uses the local event bus; production refuses to boot without it.
 - `SEED_DEMO_PASSWORD` is the password of the public demo account `demo@migeanje.pe` (8 to 128 characters). Only the seed's demo layer reads it; it refuses to run without it and when `NODE_ENV` is `production`.
 - Generate each secret with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 
@@ -121,6 +123,8 @@ DB_PORT=5432
 DB_USERNAME=postgres
 DB_PASSWORD=<password>
 ```
+
+The HTTP suite reaches Redis at `REDIS_URL`, or at `redis://localhost:6379` when it is not set, so Ubuntu must be running.
 
 ### 6. Database and admin user
 
