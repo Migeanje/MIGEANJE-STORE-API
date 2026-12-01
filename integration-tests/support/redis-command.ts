@@ -18,18 +18,40 @@ export const redisInteger = (
       socket.write(command)
     })
     let reply = ""
+    let settled = false
+    const settle = (fn: () => void) => {
+      if (settled) {
+        return
+      }
+      settled = true
+      fn()
+    }
     socket.on("data", (chunk) => {
+      if (settled) {
+        return
+      }
       reply += chunk.toString()
       if (!reply.endsWith("\r\n")) {
         return
       }
       socket.end()
       if (reply.startsWith(":")) {
-        resolve(Number(reply.slice(1, -2)))
+        settle(() => resolve(Number(reply.slice(1, -2))))
       } else {
-        reject(new Error(`Unexpected Redis reply: ${reply.trim()}`))
+        settle(() =>
+          reject(new Error(`Unexpected Redis reply: ${reply.trim()}`)),
+        )
       }
     })
-    socket.on("error", reject)
+    socket.on("error", (error) => settle(() => reject(error)))
+    socket.on("close", () =>
+      settle(() =>
+        reject(
+          new Error(
+            `Redis connection closed before a complete reply (got: ${JSON.stringify(reply)})`,
+          ),
+        ),
+      ),
+    )
   })
 }

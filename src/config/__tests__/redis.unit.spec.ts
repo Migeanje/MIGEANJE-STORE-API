@@ -55,6 +55,19 @@ describe("redisSetup", () => {
     )
   })
 
+  it("treats a whitespace-only REDIS_URL as unset in production", () => {
+    expect(() =>
+      redisSetup({ NODE_ENV: "production", REDIS_URL: "   " }),
+    ).toThrow("REDIS_URL is required in production")
+  })
+
+  it("does not require REDIS_URL in staging (guard is production-only; requiring it there is an open owner decision)", () => {
+    const setup = redisSetup({ NODE_ENV: "staging" })
+
+    expect(setup.redisUrl).toBeUndefined()
+    expect(setup.modules).toEqual([])
+  })
+
   it("uses Redis for sessions and events in production", () => {
     const setup = redisSetup({ NODE_ENV: "production", REDIS_URL })
 

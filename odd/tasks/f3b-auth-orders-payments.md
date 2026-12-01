@@ -31,6 +31,11 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
 
 Findings that appear after a slice's single review round (plus one correction) land here.
 
+- P1 (T1 verifier, advisory 1) — The `REDIS_URL` guard is production-only, while Medusa gives `staging` the same `Secure` cookie. A staging deploy without `REDIS_URL` would keep in-memory sessions and the local event bus. Owner decision when a staging environment exists; a unit test pins today's behavior.
+- P2 (T1 verifier) — Production `medusa db:migrate`, `medusa exec` (the seed) and `medusa start` all need `REDIS_URL`, because they load `medusa-config`. Add one line to the deploy docs when deployment is written (F5).
+- P3 (T1 follow-up review, R2-001, suggestion) — `redisInteger`'s `settled` guard duplicates what a Promise already guarantees; calling `resolve`/`reject` directly would be shorter.
+- P4 (T1 follow-up review, R3-001, suggestion) — No test covers `redisInteger` rejecting on a connection closed before a full reply (a local TCP server that closes early would prove it). Test-support code only.
+
 ## Log
 
 - L1 (2026-11-23) — Original request, verbatim:
@@ -60,3 +65,17 @@ Findings that appear after a slice's single review round (plus one correction) l
   - `REDIS_URL=redis://localhost:6379 pnpm dev`: "Connection to Redis in module 'event-bus-redis' established"; keys `RedisEventBusService:events-queue:*` appear.
   - CI gains a `redis:7` service and `REDIS_URL`. The knex "Connection ended unexpectedly" lines in HTTP runs are pre-existing (same count in `health.spec.ts`).
   - Full run: lint 0, typecheck 0, unit 218, module 138, HTTP 48, all passing.
+- L4 (2026-11-30) — Owner correction, verbatim: "continua hermanito otra cosas muy importante veo que tenemos los subagentes de gentle ai pero porfavor en medida de todo lo posible usalos osea noo estana de adorno". From here on: odd-explorer researches each slice, odd-worker writes its units, odd-verify verifies each slice independently before review. The parent keeps git, consent prompts and owner decisions. T1: independent verifier launched on `4523264`; T2 research launched in parallel. The T1 review consent prompt was interrupted before an answer, so review has not started; it is asked again after the verifier, since a fix would change the candidate.
+- L5 (2026-11-30) — T1 independent verifier (odd-verify): pass, no blockers. Evidence: `express-loader.js` lines 26–37 and 66–101 confirm L2; connect-redis 5.2.0 derives the key TTL from `cookie.expires`; `session-redis.spec.ts` 1/1; unit 7/7; lint and typecheck 0; `NODE_ENV=production REDIS_URL= pnpm medusa db:migrate` and `pnpm medusa exec` both fail with "REDIS_URL is required in production (ADR 0004, point 4)". Advisories: staging (P1), deploy docs (P2), the RESP helper hangs on a closed connection, and other HTTP suites' sessions stay in Redis for 7 days (harmless). The returned probes (whitespace-only `REDIS_URL` in production; staging pinned) and the helper's close handling go to an odd-worker.
+- L6 (2026-11-30) — T1 follow-up (odd-worker): two regression tests (whitespace-only `REDIS_URL` in production throws; staging pinned as not requiring Redis) and `redisInteger` now settles once and rejects on a closed connection. Checks: unit 9/9, `session-redis.spec.ts` 1/1, lint and typecheck 0. Native review of that follow-up diff (owner granted; lenses risk, resilience, readability, reliability): approved, lineage `review-63206f4933801420`, acknowledged (authority burned), two suggestions → P3, P4. The slice's main commit `4523264` still needs its own review decision.
+- L7 (2026-11-30) — T2 map (odd-explorer, verified in installed 2.22.7 code unless marked):
+  - Verification: `http.authVerificationsPerActor: { customer: [{ entity_type: "email", auth_provider: "emailpass" }] }`. Unverified login answers 200 `{ verification_required, verification, token }` with an actorless token. Nothing sends the email at registration: the storefront calls `POST /auth/verification/request`; event `auth.verification_requested` carries `code`, `expires_at`, `entity_type`; `POST /auth/verification/confirm` takes `{ code }`. Code lifetime 900 s by default (`token.ttl_seconds`). State: `auth_verification.verified_at`. Defect to guard: the request route does not check that `entity_id` belongs to the caller.
+  - D6 spike (code reading): `POST /store/customers` accepts the registration token while verification is pending (`allowUnregistered`); sign-in stays blocked. To prove with a test.
+  - Reset: event `auth.password_reset` `{ entity_id, actor_type, token }`, 15 minutes, single use; `POST /auth/customer/emailpass/update` with the token. A reset does not revoke sessions; revoking needs our own `SCAN sess:*` match on `auth_context.actor_id`. Password-length checks must run before the token is consumed.
+  - Project middlewares with literal `/auth/customer/emailpass*` paths sort as `static`, before core `params` routes; `res.on("finish")` can count 401s.
+  - `ioredis` is not resolvable from the root: add it pinned to 5.11.1 (Medusa's version).
+  - `trust proxy = 1` makes `req.ip` spoofable by direct callers: key on `x-client-ip` only with a valid storefront secret (`timingSafeEqual`), else on the socket address.
+  - Email: no Resend package; a custom notification provider module; `notification-local` in development.
+  - Orders: the "middleware that protects the order lookup" is the owner guard on `GET /store/orders/:id` plus the throttle on `POST /store/order-tracking` (10 failures / 15 min per IP and per email, 429, fail closed, 404 on any mismatch).
+  - Demo seed writes no `auth_verification` row: request then confirm through the auth module service.
+  - Proposed units: A throttle core (Redis client, client IP, counters); B auth middlewares (needs A); C account limits; D email provider and subscribers; E demo seed and docs; F order guards (needs A).
