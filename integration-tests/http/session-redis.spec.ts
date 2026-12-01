@@ -1,6 +1,10 @@
-import { createApiKeysWorkflow } from "@medusajs/medusa/core-flows"
+import { Modules } from "@medusajs/framework/utils"
+import {
+  createApiKeysWorkflow,
+  createUsersWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
-import { SESSION_TTL_MS } from "../../src/config/redis"
+import { ADMIN_SESSION_TTL_MS, SESSION_TTL_MS } from "../../src/config/redis"
 import { redisInteger } from "../support/redis-command"
 
 jest.setTimeout(120 * 1000)
@@ -13,6 +17,9 @@ process.env.REDIS_URL = REDIS_URL
 const EMAIL = "session-probe@example.com"
 const PASSWORD = "session-probe-password"
 const SESSION_TTL_SECONDS = SESSION_TTL_MS / 1000
+const ADMIN_EMAIL = "admin-session-probe@example.com"
+const ADMIN_PASSWORD = "admin-session-probe-password"
+const ADMIN_TTL_SECONDS = ADMIN_SESSION_TTL_MS / 1000
 
 // express-session signs the id: "s%3A<id>.<signature>".
 const sessionIdFrom = (setCookie: string[]): string => {
@@ -77,6 +84,52 @@ medusaIntegrationTestRunner({
 
         expect(logout.status).toEqual(200)
         expect(await redisInteger(REDIS_URL, "EXISTS", key)).toEqual(0)
+      })
+
+      it("keeps an admin session in Redis for 10 hours (R1-001, owner decision 2026-11-30)", async () => {
+        const container = getContainer()
+        await createUsersWorkflow(container).run({
+          input: { users: [{ email: ADMIN_EMAIL }] },
+        })
+        const [user] = await container
+          .resolve(Modules.USER)
+          .listUsers({ email: ADMIN_EMAIL })
+        const authModule = container.resolve(Modules.AUTH)
+        const { authIdentity, error } = await authModule.register("emailpass", {
+          body: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+        } as never)
+        if (error || !authIdentity) {
+          throw new Error(`Could not register the admin identity: ${error}`)
+        }
+        await authModule.updateAuthIdentities({
+          id: authIdentity.id,
+          app_metadata: { user_id: user.id },
+        })
+
+        const login = await api.post("/auth/user/emailpass", {
+          email: ADMIN_EMAIL,
+          password: ADMIN_PASSWORD,
+        })
+        const session = await api.post(
+          "/auth/session",
+          {},
+          { headers: { authorization: `Bearer ${login.data.token}` } },
+        )
+        const setCookie: string[] = session.headers["set-cookie"]
+        const key = `sess:${sessionIdFrom(setCookie)}`
+
+        expect(session.status).toEqual(200)
+        const ttl = await redisInteger(REDIS_URL, "TTL", key)
+        expect(ttl).toBeGreaterThan(ADMIN_TTL_SECONDS - 60)
+        expect(ttl).toBeLessThanOrEqual(ADMIN_TTL_SECONDS)
+
+        const cookie = setCookie.find((value) =>
+          value.startsWith("connect.sid="),
+        )
+        const expires = /Expires=([^;]+)/i.exec(cookie ?? "")?.[1]
+        const cookieSeconds = (Date.parse(expires ?? "") - Date.now()) / 1000
+        expect(cookieSeconds).toBeGreaterThan(ADMIN_TTL_SECONDS - 60)
+        expect(cookieSeconds).toBeLessThanOrEqual(ADMIN_TTL_SECONDS + 1)
       })
     })
   },

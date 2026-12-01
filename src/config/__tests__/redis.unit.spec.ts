@@ -19,7 +19,12 @@ describe("redisSetup", () => {
         resolve: "@medusajs/medusa/event-bus-redis",
         options: {
           redisUrl: REDIS_URL,
-          jobOptions: { attempts: 3, removeOnComplete: { age: 3600 } },
+          jobOptions: {
+            attempts: 3,
+            // BullMQ exponential backoff: 5 s before attempt 2, 10 s before 3.
+            backoff: { type: "exponential", delay: 5000 },
+            removeOnComplete: { age: 3600 },
+          },
         },
       },
     ])

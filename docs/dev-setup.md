@@ -111,7 +111,7 @@ SEED_DEMO_PASSWORD=<demo-password>
 ```
 
 - `3000` is the storefront's Next.js dev server; `5173` and `9000` serve the Medusa admin.
-- `REDIS_URL` stores sessions in Redis (7 days) and turns on the Redis event bus (`src/config/redis.ts`). Without it, development keeps sessions in memory and uses the local event bus; production refuses to boot without it.
+- `REDIS_URL` stores sessions in Redis (customers 7 days, admin users 10 hours) and turns on the Redis event bus (`src/config/redis.ts`). Without it, development keeps sessions in memory and uses the local event bus; production refuses to boot without it.
 - `SEED_DEMO_PASSWORD` is the password of the public demo account `demo@migeanje.pe` (8 to 128 characters). Only the seed's demo layer reads it; it refuses to run without it and when `NODE_ENV` is `production`.
 - Generate each secret with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 

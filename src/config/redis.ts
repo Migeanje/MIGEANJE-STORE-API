@@ -1,17 +1,19 @@
 import { MedusaError } from "@medusajs/framework/utils"
 
 /**
- * Redis for customer sessions and the event bus (ADR 0004 points 3–4,
+ * Redis for sessions and the event bus (ADR 0004 points 3–4,
  * ADR 0009 M1).
  *
- * - Sessions live 7 days from sign-in (`rolling: false`). Medusa already sets
- *   the cookie `Secure` and `SameSite=Lax` in production.
+ * - Customer sessions live 7 days from sign-in and admin (`user`) sessions 10
+ *   hours (`src/api/session-lifetime.ts`); neither rolls (`rolling: false`).
+ *   Medusa already sets the cookie `Secure` and `SameSite=Lax` in production.
  * - `REDIS_URL` is required in production. Development may run without it:
  *   sessions stay in memory and events use the local event bus.
  * - Tests keep the local event bus even with `REDIS_URL` set, because
  *   `TestEventUtils.waitSubscribersExecution` only works with it.
  */
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000
+export const ADMIN_SESSION_TTL_MS = 10 * 60 * 60 * 1000
 
 export type RedisEnv = {
   NODE_ENV?: string
@@ -48,7 +50,13 @@ export const redisSetup = (env: RedisEnv): RedisSetup => {
               redisUrl,
               // A failed subscriber (for example a verification email) is
               // retried; subscribers that already succeeded are not re-run.
-              jobOptions: { attempts: 3, removeOnComplete: { age: 3600 } },
+              // Retries back off exponentially (5 s, then 10 s) so a provider
+              // outage is not hammered by immediate retries.
+              jobOptions: {
+                attempts: 3,
+                backoff: { type: "exponential", delay: 5000 },
+                removeOnComplete: { age: 3600 },
+              },
             },
           },
         ]
