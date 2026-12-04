@@ -5,6 +5,8 @@ import {
   count,
   isOverLimit,
   recordHit,
+  release,
+  reserve,
   ThrottleUnavailableError,
   throttleKey,
 } from "../../src/lib/throttle"
@@ -95,6 +97,117 @@ describe("throttle core against real Redis (ADR 0004 point 8)", () => {
     await recordHit([a, b])
     await clear([a.key, b.key])
     await expect(count([a, b])).resolves.toEqual([0, 0])
+  })
+
+  describe("reserve and release", () => {
+    it("reserves one slot per call until a rule holds its limit, then changes nothing", async () => {
+      const rule = ruleFor("reserve-basic", 2, 60)
+      await expect(reserve([rule])).resolves.toEqual({
+        reserved: true,
+        counts: [1],
+      })
+      await expect(reserve([rule])).resolves.toEqual({
+        reserved: true,
+        counts: [2],
+      })
+      await expect(reserve([rule])).resolves.toEqual({
+        reserved: false,
+        counts: [2],
+      })
+      await expect(count([rule])).resolves.toEqual([2])
+    })
+
+    it("reserves all rules or none: a full rule leaves the others untouched", async () => {
+      const full = ruleFor("reserve-full", 1, 60)
+      const roomy = ruleFor("reserve-roomy", 5, 60)
+      await reserve([full])
+      await expect(reserve([roomy, full])).resolves.toEqual({
+        reserved: false,
+        counts: [0, 1],
+      })
+      await expect(count([roomy, full])).resolves.toEqual([0, 1])
+    })
+
+    it("sets the expiry of each rule's own window on the first slot", async () => {
+      const short = ruleFor("reserve-ttl-short", 5, 30)
+      const long = ruleFor("reserve-ttl-long", 5, 600)
+      await reserve([short, long])
+      expect(await redis.ttl(short.key)).toBeLessThanOrEqual(30)
+      expect(await redis.ttl(short.key)).toBeGreaterThan(0)
+      expect(await redis.ttl(long.key)).toBeGreaterThan(30)
+    })
+
+    it("admits exactly `limit` of a concurrent burst", async () => {
+      const ip = ruleFor("reserve-burst-ip", 10, 60)
+      const email = ruleFor("reserve-burst-email", 20, 60)
+      const results = await Promise.all(
+        Array.from({ length: 100 }, () => reserve([ip, email])),
+      )
+      expect(results.filter((result) => result.reserved)).toHaveLength(10)
+      await expect(count([ip, email])).resolves.toEqual([10, 10])
+    })
+
+    it("release gives the slot back, keeps the expiry and never goes below 0", async () => {
+      const rule = ruleFor("release", 3, 100)
+      await reserve([rule])
+      await reserve([rule])
+      await release([rule])
+      await expect(count([rule])).resolves.toEqual([1])
+      expect(await redis.ttl(rule.key)).toBeGreaterThan(0)
+      await release([rule])
+      await release([rule])
+      await expect(count([rule])).resolves.toEqual([0])
+      expect(await redis.ttl(rule.key)).toBeGreaterThan(0)
+      await expect(reserve([rule])).resolves.toEqual({
+        reserved: true,
+        counts: [1],
+      })
+    })
+
+    it("release leaves a missing counter missing", async () => {
+      const rule = ruleFor("release-missing", 3, 60)
+      await release([rule])
+      expect(await redis.exists(rule.key)).toEqual(0)
+    })
+
+    it("a burst of reserves with refunds never lets more than `limit` be held at once", async () => {
+      const rule = ruleFor("reserve-refund", 5, 60)
+      const results = await Promise.all(
+        Array.from({ length: 50 }, async () => {
+          const result = await reserve([rule])
+          if (result.reserved) {
+            await release([rule])
+          }
+          return result
+        }),
+      )
+      expect(results.every((result) => result.counts[0] <= 5)).toBe(true)
+      await expect(count([rule])).resolves.toEqual([0])
+    })
+
+    it("fails closed when Redis is unreachable", async () => {
+      const broken = new Redis("redis://127.0.0.1:1", {
+        lazyConnect: true,
+        connectTimeout: 500,
+        commandTimeout: 1000,
+        maxRetriesPerRequest: 1,
+        retryStrategy: (times) => Math.min(times * 100, 500),
+      })
+      broken.on("error", () => undefined)
+      setRedisClient(broken)
+      try {
+        const rule = { key: "throttle:z", limit: 1, windowSeconds: 60 }
+        await expect(reserve([rule])).rejects.toBeInstanceOf(
+          ThrottleUnavailableError,
+        )
+        await expect(release([rule])).rejects.toBeInstanceOf(
+          ThrottleUnavailableError,
+        )
+      } finally {
+        broken.disconnect()
+        setRedisClient(redis)
+      }
+    })
   })
 
   it("fails closed and quickly when Redis is unreachable", async () => {

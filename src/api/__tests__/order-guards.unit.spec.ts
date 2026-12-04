@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events"
 import { MedusaError } from "@medusajs/framework/utils"
 import type Redis from "ioredis"
 import { setRedisClient } from "../../lib/redis-client"
@@ -5,7 +6,6 @@ import { throttleKey } from "../../lib/throttle"
 import {
   ensureOrderOwner,
   orderGuardRoutes,
-  recordTrackingFailure,
   TRACKING_LIMIT,
   TRACKING_WINDOW_SECONDS,
   throttleOrderTracking,
@@ -101,11 +101,8 @@ describe("throttleOrderTracking (ADR 0002, decision 5)", () => {
   const previousSecret = process.env.STOREFRONT_SERVER_SECRET
   const warn = jest.fn()
 
-  const fakeRedis = (
-    mget: jest.Mock,
-    evalMock = jest.fn().mockResolvedValue(1),
-  ) => {
-    const fake = { mget, eval: evalMock }
+  const fakeRedis = (evalMock = jest.fn().mockResolvedValue([1, 1, 1])) => {
+    const fake = { eval: evalMock }
     setRedisClient(fake as unknown as Redis)
     return fake
   }
@@ -118,11 +115,12 @@ describe("throttleOrderTracking (ADR 0002, decision 5)", () => {
   })
 
   const response = () => {
-    const res = {
+    const res = Object.assign(new EventEmitter(), {
+      statusCode: 200,
       locals: {} as Record<string, unknown>,
       status: jest.fn(),
       json: jest.fn(),
-    }
+    })
     res.status.mockReturnValue(res)
     return res
   }
@@ -136,6 +134,15 @@ describe("throttleOrderTracking (ADR 0002, decision 5)", () => {
       next,
     )
     return { res, next }
+  }
+
+  const finish = async (
+    res: EventEmitter & { statusCode: number },
+    status: number,
+  ) => {
+    res.statusCode = status
+    res.emit("finish")
+    await new Promise((resolve) => setImmediate(resolve))
   }
 
   beforeEach(() => {
@@ -159,19 +166,26 @@ describe("throttleOrderTracking (ADR 0002, decision 5)", () => {
     expect([TRACKING_LIMIT, TRACKING_WINDOW_SECONDS]).toEqual([10, 900])
   })
 
-  it("passes under the limit and keys per IP and per email through throttleKey", async () => {
-    const redis = fakeRedis(jest.fn().mockResolvedValue(["9", null]))
+  it("reserves one slot per IP and per email, through throttleKey, in one atomic call", async () => {
+    const redis = fakeRedis()
     const { res, next } = await run({ number: "x", email: "Ana@Example.com " })
     expect(next).toHaveBeenCalledWith()
-    expect(redis.mget).toHaveBeenCalledWith(ipKey, emailKey)
+    expect(redis.eval).toHaveBeenCalledTimes(1)
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.stringContaining("INCR"),
+      2,
+      ipKey,
+      emailKey,
+      TRACKING_LIMIT,
+      TRACKING_LIMIT,
+      TRACKING_WINDOW_SECONDS,
+      TRACKING_WINDOW_SECONDS,
+    )
     expect(res.status).not.toHaveBeenCalled()
   })
 
-  it.each([
-    ["the IP", ["10", "0"]],
-    ["the email", ["0", "10"]],
-  ])("answers 429 when %s reached the limit", async (_name, counts) => {
-    fakeRedis(jest.fn().mockResolvedValue(counts))
+  it("answers 429 and runs nothing when a counter is full", async () => {
+    fakeRedis(jest.fn().mockResolvedValue([0, 10, 0]))
     const { res, next } = await run({ number: "x", email: "ana@example.com" })
     expect(next).not.toHaveBeenCalled()
     expect(res.status).toHaveBeenCalledWith(429)
@@ -205,7 +219,7 @@ describe("throttleOrderTracking (ADR 0002, decision 5)", () => {
 
   it("keeps the per-email count when the storefront credential carries no IP", async () => {
     process.env.STOREFRONT_SERVER_SECRET = "storefront-secret"
-    const redis = fakeRedis(jest.fn().mockResolvedValue(["3"]))
+    const redis = fakeRedis(jest.fn().mockResolvedValue([1, 3]))
     const res = response()
     const next = jest.fn()
     const req = {
@@ -214,41 +228,66 @@ describe("throttleOrderTracking (ADR 0002, decision 5)", () => {
     }
     await throttleOrderTracking(req as never, res as never, next)
     expect(next).toHaveBeenCalledWith()
-    expect(redis.mget).toHaveBeenCalledWith(
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.stringContaining("INCR"),
+      1,
       throttleKey("order-tracking-email", "ana@example.com"),
+      TRACKING_LIMIT,
+      TRACKING_WINDOW_SECONDS,
     )
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
-  it("lets a body without an email through to validation, counting the IP only", async () => {
-    const redis = fakeRedis(jest.fn().mockResolvedValue(["0"]))
+  it("lets a body without an email through to validation, reserving the IP only", async () => {
+    const redis = fakeRedis(jest.fn().mockResolvedValue([1, 1]))
     const { next } = await run({ number: 5 })
     expect(next).toHaveBeenCalledWith()
-    expect(redis.mget).toHaveBeenCalledWith(ipKey)
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.stringContaining("INCR"),
+      1,
+      ipKey,
+      TRACKING_LIMIT,
+      TRACKING_WINDOW_SECONDS,
+    )
   })
 
-  describe("recordTrackingFailure", () => {
-    it("records one hit on the IP and email counters with the 15-minute window", async () => {
-      const evalMock = jest.fn().mockResolvedValue(1)
-      fakeRedis(jest.fn().mockResolvedValue([null, null]), evalMock)
-      const { res } = await run({ number: "x", email: "Ana@Example.com " })
-      await expect(recordTrackingFailure(res as never)).resolves.toBe(true)
-      const keys = evalMock.mock.calls.map((call) => [call[2], call[3]])
-      expect(keys).toEqual(
-        expect.arrayContaining([
-          [ipKey, TRACKING_WINDOW_SECONDS],
-          [emailKey, TRACKING_WINDOW_SECONDS],
-        ]),
-      )
+  describe("giving the slot back", () => {
+    const releases = (redis: { eval: jest.Mock }) =>
+      redis.eval.mock.calls.filter(([script]) => script.includes("DECR"))
+
+    it.each([200, 400, 500])(
+      "releases both counters when the answer is %s",
+      async (status) => {
+        const redis = fakeRedis()
+        const { res } = await run({ number: "x", email: "Ana@Example.com " })
+        expect(releases(redis)).toHaveLength(0)
+        await finish(res, status)
+        expect(releases(redis)).toEqual([
+          [expect.any(String), 2, ipKey, emailKey],
+        ])
+      },
+    )
+
+    it("keeps the slot of the 404 of a failed lookup", async () => {
+      const redis = fakeRedis()
+      const { res } = await run({ number: "x", email: "ana@example.com" })
+      await finish(res, 404)
+      expect(releases(redis)).toHaveLength(0)
     })
 
-    it("answers false when Redis cannot record", async () => {
-      fakeRedis(
-        jest.fn().mockResolvedValue([null, null]),
-        jest.fn().mockRejectedValue(new Error("down")),
-      )
+    it("takes no slot, and so gives none back, when the request was refused", async () => {
+      const redis = fakeRedis(jest.fn().mockResolvedValue([0, 10, 10]))
       const { res } = await run({ number: "x", email: "ana@example.com" })
-      await expect(recordTrackingFailure(res as never)).resolves.toBe(false)
+      await finish(res, 429)
+      expect(releases(redis)).toHaveLength(0)
+    })
+
+    it("does not break when giving the slot back fails", async () => {
+      const redis = fakeRedis()
+      const { res } = await run({ number: "x", email: "ana@example.com" })
+      redis.eval.mockRejectedValue(new Error("down"))
+      await expect(finish(res, 200)).resolves.toBeUndefined()
+      expect(warn).toHaveBeenCalled()
     })
   })
 })

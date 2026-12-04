@@ -13,9 +13,10 @@ import { resolveClientKey } from "../../lib/client-ip"
 import { getRedisClient } from "../../lib/redis-client"
 import { revokeCustomerSessions } from "../../lib/session-revocation"
 import {
-  check,
   clear,
   recordHit,
+  release,
+  reserve,
   type ThrottleRule,
   ThrottleUnavailableError,
   throttleKey,
@@ -149,21 +150,21 @@ const signInRules = (email: string | null, ip: string | null) => {
 // completed reset could not find them without this index.
 const signInIndexKey = (email: string) => throttleKey("signin-ip-index", email)
 
-/** Counts one failed sign-in on every applicable counter. */
-export const recordSignInFailure = async (
+/** Lists the IP+email counter of one attempt in the email's index. */
+export const indexSignInCounter = async (
   email: string | null,
   ip: string | null,
 ): Promise<void> => {
-  await recordHit(signInRules(email, ip))
-  if (email && ip) {
-    const index = signInIndexKey(email)
-    try {
-      const redis = getRedisClient()
-      await redis.sadd(index, throttleKey("signin-ip-email", ip, email))
-      await redis.expire(index, SIGN_IN_WINDOW_SECONDS)
-    } catch (error) {
-      throw new ThrottleUnavailableError(error)
-    }
+  if (!email || !ip) {
+    return
+  }
+  const index = signInIndexKey(email)
+  try {
+    const redis = getRedisClient()
+    await redis.sadd(index, throttleKey("signin-ip-email", ip, email))
+    await redis.expire(index, SIGN_IN_WINDOW_SECONDS)
+  } catch (error) {
+    throw new ThrottleUnavailableError(error)
   }
 }
 
@@ -201,36 +202,46 @@ const wrongPasswordError = (req: MedusaRequest) => {
 }
 
 /**
- * M4. Refuses with the wrong-password answer once any counter is at its limit
- * (never revealing whether the email exists), and counts only 401 answers
- * after core ran; `verification_required` is a 200 and never counts. Redis
- * down refuses the same way.
+ * M4. Reserves one slot on every counter before core runs, atomically, so a
+ * burst of parallel guesses cannot all read the same count: at most the limit
+ * of attempts per window reach core. A request that finds a counter full gets
+ * the wrong-password answer without calling core (never revealing whether the
+ * email exists) and takes no slot. Once core answers anything but 401 (for
+ * example the 200 of `verification_required`) the slot is given back, so only
+ * failures count. Redis down refuses the same way.
  */
 export const signInThrottle = async (
   req: MedusaRequest,
   res: MedusaResponse,
   next: MedusaNextFunction,
 ) => {
+  let rules: ThrottleRule[] = []
+  let reserved = false
   try {
     const email = normalizeEmail((req.body as { email?: unknown })?.email)
     const ip = clientIpOf(req)
-    const rules = signInRules(email, ip)
+    rules = signInRules(email, ip)
     if (rules.length === 0) {
       return next()
     }
-    if ((await check(rules)).overLimit) {
+    reserved = (await reserve(rules)).reserved
+    if (!reserved) {
       return next(wrongPasswordError(req))
     }
-    res.on("finish", () => {
-      if (res.statusCode !== 401) {
+    await indexSignInCounter(email, ip)
+    res.once("finish", () => {
+      if (res.statusCode === 401) {
         return
       }
-      recordSignInFailure(email, ip).catch(() =>
-        warnUnavailable(req, "a failed sign-in was not counted"),
+      release(rules).catch(() =>
+        warnUnavailable(req, "a sign-in slot was not released"),
       )
     })
     return next()
   } catch (error) {
+    if (reserved) {
+      await release(rules).catch(() => undefined)
+    }
     if (error instanceof ThrottleUnavailableError) {
       warnUnavailable(req, "sign-in refused (fail closed)")
       return next(wrongPasswordError(req))

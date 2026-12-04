@@ -292,9 +292,11 @@ medusaIntegrationTestRunner({
           expect(response.status).toEqual(200)
           expect(response.data.verification_required).toEqual(true)
         }
+        // Each attempt reserved a slot and gave it back: the counter reads 0.
         expect(
-          await redis.exists(throttleKey("signin-ip-email", ipN(13), email)),
-        ).toEqual(0)
+          (await redis.get(throttleKey("signin-ip-email", ipN(13), email))) ??
+            "0",
+        ).toEqual("0")
       })
 
       it("limits one email at 20 failures across forwarded IPs", async () => {
@@ -324,6 +326,33 @@ medusaIntegrationTestRunner({
 
         const otherIp = await login(target, PASSWORD, forwarded(ipN(31)))
         expect(otherIp.status).toEqual(200)
+      })
+
+      it("lets at most 10 of 40 concurrent wrong passwords reach core, then refuses the right one (no check-then-count race)", async () => {
+        const email = freshEmail("burst")
+        await createVerifiedCustomer(email)
+        const headers = forwarded(ipN(35))
+        const authenticate = jest.spyOn(authService(), "authenticate")
+
+        try {
+          const answers = await Promise.all(
+            Array.from({ length: 40 }, () => login(email, WRONG, headers)),
+          )
+          for (const answer of answers) {
+            expect(answer.status).toEqual(401)
+            expect(answer.data.message).toEqual("Invalid email or password")
+          }
+          expect(authenticate.mock.calls.length).toBeLessThanOrEqual(10)
+          expect(
+            await redis.get(throttleKey("signin-ip-email", ipN(35), email)),
+          ).toEqual("10")
+
+          const refused = await login(email, PASSWORD, headers)
+          expect(refused.status).toEqual(401)
+          expect(authenticate.mock.calls.length).toBeLessThanOrEqual(10)
+        } finally {
+          authenticate.mockRestore()
+        }
       })
 
       it("ignores a spoofed X-Forwarded-For without the secret and counts the socket address", async () => {
@@ -495,9 +524,10 @@ medusaIntegrationTestRunner({
         const fresh = await login(email, NEW_PASSWORD, headers)
         expect(fresh.status).toEqual(200)
         expect(fresh.data.verification_required).toBeUndefined()
-        expect(await redis.exists(throttleKey("signin-email", email))).toEqual(
-          0,
-        )
+        // The fresh sign-in reserved a slot and gave it back after its 200.
+        expect(
+          (await redis.get(throttleKey("signin-email", email))) ?? "0",
+        ).toEqual("0")
       })
 
       it("keeps the counters and the sessions when the reset update fails", async () => {

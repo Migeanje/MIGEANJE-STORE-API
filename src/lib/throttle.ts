@@ -43,6 +43,46 @@ export const throttleKey = (name: string, ...parts: string[]): string => {
   return `throttle:${name}:${createHash("sha256").update(subject).digest("hex")}`
 }
 
+/**
+ * Reserves one slot on every rule, or none. KEYS are the counters, ARGV the
+ * limits then the windows. If any counter already holds its limit, nothing is
+ * incremented and the script answers 0; otherwise it increments them all (and
+ * sets the expiry like HIT_SCRIPT) and answers 1. The answer then lists each
+ * counter. One Lua script runs atomically, so concurrent callers cannot all
+ * read the same count (check-then-count race).
+ */
+const RESERVE_SCRIPT = `-- reserve
+local n = #KEYS
+local counts = {}
+local full = false
+for i = 1, n do
+  counts[i] = tonumber(redis.call("GET", KEYS[i])) or 0
+  if counts[i] >= tonumber(ARGV[i]) then
+    full = true
+  end
+end
+if full then
+  return { 0, unpack(counts) }
+end
+for i = 1, n do
+  counts[i] = redis.call("INCR", KEYS[i])
+  if counts[i] == 1 or redis.call("TTL", KEYS[i]) < 0 then
+    redis.call("EXPIRE", KEYS[i], tonumber(ARGV[n + i]))
+  end
+end
+return { 1, unpack(counts) }
+`
+
+/** Gives one slot back on every counter that holds one, never below 0. DECR keeps the TTL. */
+const RELEASE_SCRIPT = `-- release
+for i = 1, #KEYS do
+  if (tonumber(redis.call("GET", KEYS[i])) or 0) > 0 then
+    redis.call("DECR", KEYS[i])
+  end
+end
+return 1
+`
+
 const run = async <T>(
   operation: (redis: ReturnType<typeof getRedisClient>) => Promise<T>,
 ): Promise<T> => {
@@ -104,6 +144,46 @@ export const recordHit = async (rules: ThrottleRule[]): Promise<number[]> => {
         toCount(await redis.eval(HIT_SCRIPT, 1, rule.key, rule.windowSeconds)),
       ),
     ),
+  )
+}
+
+/**
+ * Atomically reserves one slot on every rule. `reserved` is false, and no
+ * counter changes, when any rule already holds `limit` hits; so at most `limit`
+ * callers are ever admitted per window, however many arrive at once. `counts`
+ * are the counters after the call. Give the slot back with `release` when the
+ * attempt turns out not to count (for example a successful sign-in).
+ */
+export const reserve = async (
+  rules: ThrottleRule[],
+): Promise<{ reserved: boolean; counts: number[] }> => {
+  if (rules.length === 0) {
+    return { reserved: true, counts: [] }
+  }
+  return run(async (redis) => {
+    const [reserved, ...counts] = (await redis.eval(
+      RESERVE_SCRIPT,
+      rules.length,
+      ...rules.map((rule) => rule.key),
+      ...rules.map((rule) => rule.limit),
+      ...rules.map((rule) => rule.windowSeconds),
+    )) as unknown[]
+    return { reserved: Number(reserved) === 1, counts: counts.map(toCount) }
+  })
+}
+
+/**
+ * Gives back the slot `reserve` took: decrements each counter that is above 0,
+ * keeping its expiry. A counter that expired meanwhile is left alone. If its
+ * key was recreated by a newer window, the release takes one hit off that
+ * window instead: the fixed window makes the error at most one hit.
+ */
+export const release = async (rules: ThrottleRule[]): Promise<void> => {
+  if (rules.length === 0) {
+    return
+  }
+  await run((redis) =>
+    redis.eval(RELEASE_SCRIPT, rules.length, ...rules.map((rule) => rule.key)),
   )
 }
 

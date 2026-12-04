@@ -16,8 +16,8 @@ import {
 import { z } from "@medusajs/framework/zod"
 import { resolveClientKey } from "../../lib/client-ip"
 import {
-  isOverLimit,
-  recordHit,
+  release,
+  reserve,
   type ThrottleRule,
   throttleKey,
   warnOncePerHour,
@@ -77,8 +77,6 @@ export const ensureOrderOwner = async (
   }
 }
 
-const RULES_KEY = "orderTrackingRules"
-
 const sendTooManyRequests = (res: MedusaResponse) =>
   res.status(429).json({
     code: "throttled",
@@ -87,10 +85,13 @@ const sendTooManyRequests = (res: MedusaResponse) =>
   })
 
 /**
- * Per client IP and per email: refuses with 429 once either counter holds 10
- * failures, before the lookup runs, so a correct number and email is refused
- * too. Fails closed when Redis cannot answer. The failures are counted by the
- * route through `recordTrackingFailure`.
+ * Per client IP and per email: reserves one slot on both counters before the
+ * lookup, atomically, so a burst of parallel guesses cannot all read the same
+ * count. A request that finds either counter at 10 answers 429 without running
+ * the lookup and takes no slot, so a correct number and email is refused too.
+ * The slot is given back unless the answer is the 404 of a failed lookup
+ * (a 200, a 400 from validation or a 500 never count). Fails closed when
+ * Redis cannot answer.
  *
  * A credentialed request without a forwarded IP skips the per-IP rule, never
  * keyed on the storefront server's address (contract map C5), and alerts.
@@ -128,36 +129,28 @@ export const throttleOrderTracking = async (
       windowSeconds: TRACKING_WINDOW_SECONDS,
     })
   }
-  res.locals[RULES_KEY] = rules
 
   try {
-    if (rules.length > 0 && (await isOverLimit(rules))) {
+    if (rules.length > 0 && !(await reserve(rules)).reserved) {
       return sendTooManyRequests(res)
     }
   } catch {
     return sendTooManyRequests(res)
   }
+  if (rules.length > 0) {
+    res.once("finish", () => {
+      if (res.statusCode === 404) {
+        return
+      }
+      release(rules).catch(() =>
+        req.scope
+          .resolve(ContainerRegistrationKeys.LOGGER)
+          .warn("Order tracking: a lookup slot was not released"),
+      )
+    })
+  }
   return next()
 }
-
-/**
- * Counts one failed lookup on the counters `throttleOrderTracking` chose.
- * Returns false when Redis could not record it, and the route then answers
- * the throttle answer (fail closed) instead of an uncounted 404.
- */
-export const recordTrackingFailure = async (
-  res: MedusaResponse,
-): Promise<boolean> => {
-  const rules = (res.locals[RULES_KEY] as ThrottleRule[] | undefined) ?? []
-  try {
-    await recordHit(rules)
-    return true
-  } catch {
-    return false
-  }
-}
-
-export { sendTooManyRequests }
 
 export const orderGuardRoutes: MiddlewareRoute[] = [
   {

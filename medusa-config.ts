@@ -1,11 +1,14 @@
 import { defineConfig, loadEnv } from "@medusajs/framework/utils"
 import { notificationSetup } from "./src/config/notification"
 import { redisSetup } from "./src/config/redis"
+import { storefrontSetup } from "./src/config/storefront"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 
 const redis = redisSetup(process.env)
 const notification = notificationSetup(process.env)
+// Only the production guard matters here: it refuses to boot without a secret.
+storefrontSetup(process.env)
 
 module.exports = defineConfig({
   projectConfig: {

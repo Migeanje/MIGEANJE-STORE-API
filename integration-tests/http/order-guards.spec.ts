@@ -128,7 +128,10 @@ medusaIntegrationTestRunner({
 
       const cleanThrottles = () => clear(trackingKeys(...usedEmails))
 
+      let redis: Redis
+
       beforeAll(async () => {
+        redis = new Redis(process.env.REDIS_URL as string)
         const {
           result: [apiKey],
         } = await createApiKeysWorkflow(getContainer()).run({
@@ -153,6 +156,7 @@ medusaIntegrationTestRunner({
 
       afterAll(async () => {
         await cleanThrottles()
+        await redis.quit()
         await quitRedisClient()
       })
 
@@ -303,6 +307,31 @@ medusaIntegrationTestRunner({
           for (let attempt = 0; attempt < 12; attempt++) {
             expect((await track(order.number, email)).status).toEqual(200)
           }
+        })
+
+        it("lets at most 10 of 30 concurrent wrong lookups through, then refuses a correct one (no check-then-count race)", async () => {
+          const email = nextEmail("guest")
+          const order = await placeOrder(email)
+          const wrongEmails = Array.from({ length: 30 }, () =>
+            nextEmail("wrong"),
+          )
+
+          const answers = await Promise.all(
+            wrongEmails.map((wrong) => track(order.number, wrong)),
+          )
+
+          const lookedUp = answers.filter((answer) => answer.status === 404)
+          const refused = answers.filter((answer) => answer.status === 429)
+          expect(lookedUp.length).toBeLessThanOrEqual(10)
+          expect(lookedUp.length + refused.length).toEqual(30)
+          const ipCounts = await Promise.all(
+            CLIENT_IPS.map((ip) =>
+              redis.get(throttleKey("order-tracking-ip", ip)),
+            ),
+          )
+          expect(ipCounts.map(Number).reduce((a, b) => a + b, 0)).toEqual(10)
+
+          expect((await track(order.number, email)).status).toEqual(429)
         })
 
         it("answers 429 from the 11th lookup per IP, and then refuses a correct lookup too", async () => {

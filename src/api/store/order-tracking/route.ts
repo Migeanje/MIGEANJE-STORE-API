@@ -4,15 +4,14 @@ import { parseOrderNumber } from "../../../lib/order-number"
 import { trackOrderWorkflow } from "../../../workflows/track-order"
 import {
   ORDER_NOT_FOUND_MESSAGE,
-  recordTrackingFailure,
-  sendTooManyRequests,
   type TrackOrderBodyType,
 } from "../../middleware-routes/order-guards"
 
 /**
  * Guest order tracking (ADR 0002, decisions 3–5). Every mismatch (bad format,
- * unknown number, wrong year, wrong email) is the same 404 and counts as one
- * failure. The email is never echoed back.
+ * unknown number, wrong year, wrong email) is the same 404, the one answer the
+ * throttle counts as a failure (`throttleOrderTracking` reserved its slot).
+ * The email is never echoed back.
  */
 export const POST = async (
   req: MedusaRequest<TrackOrderBodyType>,
@@ -32,9 +31,6 @@ export const POST = async (
     : null
 
   if (!order) {
-    if (!(await recordTrackingFailure(res))) {
-      return sendTooManyRequests(res)
-    }
     throw new MedusaError(MedusaError.Types.NOT_FOUND, ORDER_NOT_FOUND_MESSAGE)
   }
   res.status(200).json({ order })

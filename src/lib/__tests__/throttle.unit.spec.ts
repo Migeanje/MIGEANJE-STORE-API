@@ -6,6 +6,8 @@ import {
   count,
   isOverLimit,
   recordHit,
+  release,
+  reserve,
   ThrottleUnavailableError,
   throttleKey,
   warnOncePerHour,
@@ -122,6 +124,66 @@ describe("throttle", () => {
         1,
         "k2",
         3600,
+      )
+    })
+  })
+
+  describe("reserve / release", () => {
+    it("runs one atomic script with every key, limit and window, and reads the reply", async () => {
+      const fake = install({ eval: jest.fn().mockResolvedValue([1, 2, 7]) })
+      await expect(
+        reserve([rule("k1", 10, 900), rule("k2", 20, 3600)]),
+      ).resolves.toEqual({ reserved: true, counts: [2, 7] })
+      expect(fake.eval).toHaveBeenCalledTimes(1)
+      expect(fake.eval).toHaveBeenCalledWith(
+        expect.stringContaining("INCR"),
+        2,
+        "k1",
+        "k2",
+        10,
+        20,
+        900,
+        3600,
+      )
+    })
+
+    it("reports a refused reservation with the current counts", async () => {
+      install({ eval: jest.fn().mockResolvedValue([0, 10, 3]) })
+      await expect(reserve([rule("k1", 10), rule("k2", 20)])).resolves.toEqual({
+        reserved: false,
+        counts: [10, 3],
+      })
+    })
+
+    it("release runs one script over every key", async () => {
+      const fake = install()
+      await release([rule("k1"), rule("k2")])
+      expect(fake.eval).toHaveBeenCalledWith(
+        expect.stringContaining("DECR"),
+        2,
+        "k1",
+        "k2",
+      )
+    })
+
+    it("makes no Redis call for an empty rule list", async () => {
+      const fake = install()
+      await expect(reserve([])).resolves.toEqual({ reserved: true, counts: [] })
+      await release([])
+      expect(fake.eval).not.toHaveBeenCalled()
+    })
+
+    it("fails closed on a Redis error or a malformed reply", async () => {
+      install({ eval: jest.fn().mockRejectedValue(new Error("down")) })
+      await expect(reserve([rule("k")])).rejects.toBeInstanceOf(
+        ThrottleUnavailableError,
+      )
+      await expect(release([rule("k")])).rejects.toBeInstanceOf(
+        ThrottleUnavailableError,
+      )
+      install({ eval: jest.fn().mockResolvedValue([1, "nope"]) })
+      await expect(reserve([rule("k")])).rejects.toBeInstanceOf(
+        ThrottleUnavailableError,
       )
     })
   })

@@ -9,7 +9,7 @@ import {
   authThrottleRoutes,
   clearSignInCounters,
   completeResetCleanup,
-  recordSignInFailure,
+  indexSignInCounter,
   registrationThrottle,
   resetRequestThrottle,
   signInThrottle,
@@ -36,7 +36,30 @@ const fakeRedis = () => {
           counters.has(key) ? String(counters.get(key)) : null,
         ),
       ),
-      eval: jest.fn(async (_script: string, _n: number, key: string) => {
+      // Mirrors the three Lua scripts of `src/lib/throttle.ts`, told apart by
+      // their first-line marker; the hit script has none.
+      eval: jest.fn(async (script: string, n: number, ...args: unknown[]) => {
+        if (script.startsWith("-- reserve")) {
+          const keys = args.slice(0, n) as string[]
+          const limits = args.slice(n, 2 * n) as number[]
+          const current = keys.map((key) => counters.get(key) ?? 0)
+          if (current.some((value, i) => value >= limits[i])) {
+            return [0, ...current]
+          }
+          keys.forEach((key, i) => {
+            counters.set(key, current[i] + 1)
+          })
+          return [1, ...current.map((value) => value + 1)]
+        }
+        if (script.startsWith("-- release")) {
+          for (const key of args.slice(0, n) as string[]) {
+            if ((counters.get(key) ?? 0) > 0) {
+              counters.set(key, (counters.get(key) as number) - 1)
+            }
+          }
+          return 1
+        }
+        const key = args[0] as string
         const next = (counters.get(key) ?? 0) + 1
         counters.set(key, next)
         return next
@@ -213,7 +236,9 @@ describe("signInThrottle (ADR 0004 point 8, M4)", () => {
       expect(next).toHaveBeenCalledWith()
       await finish(res, 200)
     }
-    expect(redis.counters.size).toEqual(0)
+    expect([...redis.counters.values()].every((value) => value === 0)).toBe(
+      true,
+    )
   })
 
   it("limits one email across IPs at 20", async () => {
@@ -307,25 +332,69 @@ describe("signInThrottle (ADR 0004 point 8, M4)", () => {
     expect(redis.sets.size).toEqual(0)
   })
 
-  it("does not break when recording a failure fails", async () => {
+  it("does not break when giving a slot back fails", async () => {
     const { res } = await run(signInThrottle, signIn(body))
     setRedisClient(brokenRedis() as unknown as Redis)
-    await expect(finish(res, 401)).resolves.toBeUndefined()
+    await expect(finish(res, 200)).resolves.toBeUndefined()
     expect(logger.warn).toHaveBeenCalled()
+  })
+
+  it("keeps the slot of a 401 and gives back that of any other answer", async () => {
+    const key = throttleKey("signin-ip-email", "203.0.113.9", "ana@example.com")
+    const first = await run(signInThrottle, signIn(body))
+    expect(redis.counters.get(key)).toEqual(1)
+    await finish(first.res, 401)
+    expect(redis.counters.get(key)).toEqual(1)
+
+    const second = await run(signInThrottle, signIn(body))
+    expect(redis.counters.get(key)).toEqual(2)
+    await finish(second.res, 500)
+    expect(redis.counters.get(key)).toEqual(1)
+  })
+
+  it("admits at most 10 of 40 simultaneous attempts, and the refused ones take no slot", async () => {
+    const attempts = await Promise.all(
+      Array.from({ length: 40 }, () => run(signInThrottle, signIn(body))),
+    )
+    const admitted = attempts.filter(
+      ({ next }) => next.mock.calls[0]?.[0] === undefined,
+    )
+    expect(admitted).toHaveLength(10)
+    for (const { next } of attempts.filter((a) => !admitted.includes(a))) {
+      expect(errorOf(next).message).toEqual("Invalid email or password")
+    }
+    expect(
+      redis.counters.get(
+        throttleKey("signin-ip-email", "203.0.113.9", "ana@example.com"),
+      ),
+    ).toEqual(10)
+    expect(
+      redis.counters.get(throttleKey("signin-email", "ana@example.com")),
+    ).toEqual(10)
+  })
+
+  it("takes the slots back when indexing the counter fails", async () => {
+    const client = redis.client
+    client.sadd.mockRejectedValueOnce(new Error("down"))
+    const { next } = await run(signInThrottle, signIn(body))
+    expect(errorOf(next).message).toEqual("Invalid email or password")
+    expect([...redis.counters.values()].every((value) => value === 0)).toBe(
+      true,
+    )
   })
 })
 
-describe("recordSignInFailure", () => {
-  it("records no IP keys without an IP and no email keys without an email", async () => {
-    await recordSignInFailure("a@example.com", null)
-    expect([...redis.counters.keys()]).toEqual([
-      throttleKey("signin-email", "a@example.com"),
-    ])
-    redis.counters.clear()
-    await recordSignInFailure(null, "198.51.100.1")
-    expect([...redis.counters.keys()]).toEqual([
-      throttleKey("signin-ip", "198.51.100.1"),
-    ])
+describe("indexSignInCounter", () => {
+  it("indexes only attempts that have both an IP and an email", async () => {
+    await indexSignInCounter("a@example.com", null)
+    await indexSignInCounter(null, "198.51.100.1")
+    expect(redis.client.sadd).not.toHaveBeenCalled()
+
+    await indexSignInCounter("a@example.com", "198.51.100.1")
+    expect(redis.client.sadd).toHaveBeenCalledWith(
+      throttleKey("signin-ip-index", "a@example.com"),
+      throttleKey("signin-ip-email", "198.51.100.1", "a@example.com"),
+    )
   })
 })
 
@@ -510,7 +579,11 @@ describe("completeResetCleanup (M3, ADR 0004 point 8)", () => {
   }
 
   it("clears the email's counters and revokes the customer's sessions before the response is sent", async () => {
-    await recordSignInFailure("ana@example.com", "198.51.100.1")
+    await failSignIns(
+      1,
+      { email: "ana@example.com", password: "x" },
+      "198.51.100.1",
+    )
     const req = resetReq()
     const res = makeRes()
     const originalJson = res.json
@@ -530,7 +603,11 @@ describe("completeResetCleanup (M3, ADR 0004 point 8)", () => {
   })
 
   it("does nothing on a failed update", async () => {
-    await recordSignInFailure("ana@example.com", "198.51.100.1")
+    await failSignIns(
+      1,
+      { email: "ana@example.com", password: "x" },
+      "198.51.100.1",
+    )
     const req = resetReq()
     const res = makeRes()
     const originalJson = res.json
