@@ -1,0 +1,141 @@
+import { createHash } from "node:crypto"
+import { MedusaError } from "@medusajs/framework/utils"
+import { getRedisClient } from "./redis-client"
+
+/** A fixed-window counter: `limit` hits per `windowSeconds` under `key`. */
+export type ThrottleRule = {
+  key: string
+  limit: number
+  windowSeconds: number
+}
+
+/** Redis could not answer. Callers fail closed (or open, where a spec says so). */
+export class ThrottleUnavailableError extends Error {
+  readonly cause: unknown
+
+  constructor(cause?: unknown) {
+    super("Throttle store unavailable")
+    this.name = "ThrottleUnavailableError"
+    this.cause = cause
+  }
+}
+
+/**
+ * `INCR`, and `EXPIRE` on the first hit. It also sets the expiry on a counter
+ * that has none, so a crash between the two steps cannot leave a key forever.
+ * A Lua script runs atomically in Redis.
+ */
+const HIT_SCRIPT = `
+local hits = redis.call("INCR", KEYS[1])
+if hits == 1 or redis.call("TTL", KEYS[1]) < 0 then
+  redis.call("EXPIRE", KEYS[1], ARGV[1])
+end
+return hits
+`
+
+/**
+ * `throttle:<name>:<sha256>`. Parts are trimmed and lowercased (emails, IPs,
+ * ids) and hashed, so Redis never holds the raw email and a part cannot
+ * collide through separators.
+ */
+export const throttleKey = (name: string, ...parts: string[]): string => {
+  const subject = parts.map((part) => part.trim().toLowerCase()).join("\n")
+  return `throttle:${name}:${createHash("sha256").update(subject).digest("hex")}`
+}
+
+const run = async <T>(
+  operation: (redis: ReturnType<typeof getRedisClient>) => Promise<T>,
+): Promise<T> => {
+  try {
+    return await operation(getRedisClient())
+  } catch (error) {
+    throw new ThrottleUnavailableError(error)
+  }
+}
+
+const toCount = (value: unknown): number => {
+  if (value === null || value === undefined) {
+    return 0
+  }
+  const parsed = typeof value === "number" ? value : Number(value)
+  if (!Number.isFinite(parsed)) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      `Unexpected counter value: ${String(value)}`,
+    )
+  }
+  return parsed
+}
+
+/** Current hits for each rule, in order. Missing or expired keys count 0. */
+export const count = async (rules: ThrottleRule[]): Promise<number[]> => {
+  if (rules.length === 0) {
+    return []
+  }
+  return run(async (redis) => {
+    const values = await redis.mget(...rules.map((rule) => rule.key))
+    return values.map(toCount)
+  })
+}
+
+/** Counts and the over-limit flag in one Redis call. Over means hits >= limit. */
+export const check = async (
+  rules: ThrottleRule[],
+): Promise<{ counts: number[]; overLimit: boolean }> => {
+  const counts = await count(rules)
+  return {
+    counts,
+    overLimit: rules.some((rule, index) => counts[index] >= rule.limit),
+  }
+}
+
+/** True when any rule has reached its limit. */
+export const isOverLimit = async (rules: ThrottleRule[]): Promise<boolean> =>
+  (await check(rules)).overLimit
+
+/** Records one hit on every rule (atomic per key) and returns the new counts. */
+export const recordHit = async (rules: ThrottleRule[]): Promise<number[]> => {
+  if (rules.length === 0) {
+    return []
+  }
+  return run((redis) =>
+    Promise.all(
+      rules.map(async (rule) =>
+        toCount(await redis.eval(HIT_SCRIPT, 1, rule.key, rule.windowSeconds)),
+      ),
+    ),
+  )
+}
+
+/** Deletes the counters, for example after a completed password reset. */
+export const clear = async (keys: string[]): Promise<void> => {
+  if (keys.length === 0) {
+    return
+  }
+  await run((redis) => redis.del(...keys))
+}
+
+const ONE_HOUR_MS = 60 * 60 * 1000
+const lastWarned = new Map<string, number>()
+
+/**
+ * Logs `message` at most once per hour per `key` (ADR 0004 point 8: storefront
+ * defect alert). Returns whether it logged.
+ *
+ * Limitation: the memory is per process and resets on restart, and the alert
+ * only reaches the logger. The Telegram channel arrives in T6.
+ */
+export const warnOncePerHour = (
+  key: string,
+  message: string,
+  logger: { warn(message: string): void },
+  now: number = Date.now(),
+): boolean => {
+  const previous = lastWarned.get(key)
+  if (previous !== undefined && now - previous < ONE_HOUR_MS) {
+    return false
+  }
+  lastWarned.set(key, now)
+  logger.warn(message)
+  return true
+}
