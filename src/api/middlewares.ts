@@ -1,6 +1,11 @@
 import { defineMiddlewares } from "@medusajs/framework/http"
+import { accountLimitRoutes } from "./middleware-routes/account-limits"
+import { authThrottleRoutes } from "./middleware-routes/auth-throttle"
+import { orderGuardRoutes } from "./middleware-routes/order-guards"
 import { applySessionLifetime } from "./session-lifetime"
 
+// Each concern owns its file under ./middleware-routes. Order matters within
+// a matcher: throttles run before account limits on the same route.
 export default defineMiddlewares({
   routes: [
     {
@@ -8,5 +13,8 @@ export default defineMiddlewares({
       matcher: "/auth/session",
       middlewares: [applySessionLifetime],
     },
+    ...authThrottleRoutes,
+    ...accountLimitRoutes,
+    ...orderGuardRoutes,
   ],
 })
