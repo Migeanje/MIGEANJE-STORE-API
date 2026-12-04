@@ -20,6 +20,10 @@ import {
  *   core's `/auth/:actor_type/:auth_provider/...` params routes, so the
  *   password check runs before core's `validateToken` burns the single-use
  *   reset token.
+ * - These literal matchers see the raw pathname, while core captures
+ *   `:actor_type` / `:auth_provider` decoded. `route-guards.ts` (global, first
+ *   bucket) refuses a percent-encoded unreserved character, so no spelling
+ *   reaches core without passing the matchers here.
  * - Core's `authenticate` for `/store/customers/me*` is a regex segment under
  *   `/store/customers`, which sorts before our static `me/addresses`, so
  *   `auth_context` is already authenticated when `limitAddresses` runs.
