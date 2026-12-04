@@ -23,6 +23,10 @@ module.exports = {
 
 if (process.env.TEST_TYPE === "integration:http") {
   module.exports.testMatch = ["**/integration-tests/http/*.spec.[jt]s"]
+  // Every spec calls Medusa from 127.0.0.1: reset per-IP throttle counters.
+  module.exports.setupFilesAfterEnv = [
+    "./integration-tests/support/reset-throttles.ts",
+  ]
 } else if (process.env.TEST_TYPE === "integration:modules") {
   // Named *.integration.spec.ts so unit specs and helpers in a module's
   // __tests__/ folder are not picked up as module suites.
