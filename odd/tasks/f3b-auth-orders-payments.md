@@ -28,7 +28,7 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T2e — Demo customer seeded verified (S3 part moved here, L17): `ensureEmailVerified` in the demo layer (request + confirm through the auth module service, idempotent, no email: the event is emitted only by the core-flows workflow), `seed-check` reports it, shared `verifyCustomerEmail` test helper. Route: delegated (seam unit). Commit `3329166`.
   - [x] T2f — Order lookup guard: owner check on `GET /store/orders/:id` and the guest-lookup throttle (needs T2a). Route: delegated, phase 2. Commit `95249c4`.
 - [ ] T3 — S3. Slice `feat/f3b-favorites` (prepared locally on top of `feat/f3b-auth` while PR #13 is open; #604). Units, from the L28 map:
-  - [ ] T3a — Spike and link: `src/links/customer-product-favorite.ts` (customer↔product, `isList` both sides, extra column `favorited_at`, no cascade). Probes: sorting by `favorited_at`, link removal on product delete, behavior of a duplicate create. Route: delegated (odd-worker, owner L4); B and C depend on its answers.
+  - [x] T3a — Spike and link: `src/links/customer-product-favorite.ts` (customer↔product, `isList` both sides, extra column `favorited_at`, no cascade). Probes: sorting by `favorited_at`, link removal on product delete, behavior of a duplicate create. Route: delegated (odd-worker, owner L4); B and C depend on its answers. Commit `93612b3`.
   - [ ] T3b — Favorites workflows and routes: `GET/POST /store/customers/me/favorites` and `DELETE /store/customers/me/favorites/:product_id`. Adding twice is a no-op, the 100 limit answers `favorites_limit`, unknown or unpublished products answer `invalid_product`. Route: delegated, after T3a.
   - [ ] T3c — Seed step 29 (two demo favorites, idempotent) and `seed-check`. Route: delegated, after T3a.
 - [ ] T4 — S4. Slice orders: MG-YYYY-NNNNNN order number and the ADR 0003 status projection. Route: to be decided.
@@ -63,6 +63,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P22 (bypass fix review, R2-001/R3-003) — The shared refusal assertion in `route-bypass.spec.ts` accepts either guard message. Pick the expected message by path prefix.
 - P23 (bypass fix review, R3-001) — The update-path probe does not show that a valid reset token survives the refusal and still works on the canonical path.
 - P24 (bypass fix review, R3-002/R2-002) — The `/store` probes assert only "not 200 and no data". Make them assert who answered, and say in `route-guards.ts` why `/store` keeps the narrower rule (product handles use reserved escapes).
+- P25 (T3a) — Deleting a customer through `deleteCustomersWorkflow` leaves their favorite links behind (no cascade). This is harmless for the routes, which key on the signed-in customer. Decide whether a cleanup subscriber is wanted.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -211,3 +212,14 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Contract map:** routes on lines 232–233, error codes on lines 46–47 (`favorites_limit` NOT_ALLOWED; `invalid_product` 404).
   - **Seed:** step 29 adds `anker-prime-charger-100w-3-puertos` (newest) and `soundcore-liberty-5`, one minute apart. The `blocked` text in `demo.ts`, the skipped check in `check.ts` and the seed-demo and seed-all specs change with it.
   - **Branch:** `feat/f3b-favorites` from `feat/f3b-auth`.
+- L29 (2026-12-04) — The owner squash-merged PR #13 (`8e456cd`, tree equal to the T2 tip). `feat/f3b-favorites` was reparented onto it with `git commit-tree`, without touching files.
+  - **T3a done** (odd-worker, commit `93612b3`). Entry point `customer_product`, table `customer_customer_product_product`, created by link sync with no migration file.
+  - **Spike answers:**
+    - Query orders by `favorited_at` DESC through `pagination.order`.
+    - A duplicate `link.create` overwrites `favorited_at`, so the workflow must check before creating.
+    - `dismiss` removes only that pair.
+    - `deleteProductsWorkflow` removes the product's rows. Unpublished products are still returned, so the list must filter them.
+    - `deleteCustomersWorkflow` keeps the rows (P25).
+    - The count for the 100 limit comes from `metadata.count` with `take: 1`.
+  - **RED → GREEN:** module missing → 10/10.
+  - **Checks:** lint 0, typecheck 0.
