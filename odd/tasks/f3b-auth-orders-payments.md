@@ -21,12 +21,13 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
 
 - [x] T1 — S1. Slice `feat/f3b-redis`: session store in Redis (`projectConfig.redisUrl`, 7-day `sessionOptions.ttl`, `rolling: false`), Redis event bus outside tests, `REDIS_URL` required in production; this document. Route: inline. Risk: item 5 (CI service). Checks (L3): unit 7 tests RED → GREEN; HTTP `session-redis.spec.ts` RED on the old config → GREEN; `pnpm dev` probe; lint, typecheck, unit 218, module 138, HTTP 48.
 - [ ] T2 — S2. Slice `feat/f3b-auth` (prepared locally on top of `feat/f3b-redis` while PR #12 is open, as #604 allows; moved onto `main` with `git rebase --onto` after the squash). Shared files owned by the parent: `src/api/middlewares.ts` (aggregator), `medusa-config.ts` after phase 1, `docs/`. Units:
-  - [ ] T2a — Throttle core: `ioredis` client, trusted client IP (M8), Redis counters that fail closed. Route: delegated (Writer trigger (a): parallel with T2c and T2d; owner L4).
-  - [ ] T2c — Account limits (M9): password 8–128 on register and update, before the reset token is consumed; at most 10 addresses. Route: delegated (as T2a).
-  - [ ] T2d — Email verification on (ADR 0004 point 5), Resend notification provider, verification and reset subscribers, spikes D6 / code lifetime / `verified_at`. Route: delegated (as T2a).
-  - [ ] T2b — Auth throttles M4/M5/M7 on `/auth/customer/emailpass*`, the verification-request ownership guard, reset clears counters and revokes sessions (needs T2a). Route: delegated, phase 2.
-  - [ ] T2f — Order lookup guard: owner check on `GET /store/orders/:id` and the guest-lookup throttle (needs T2a). Route: delegated, phase 2.
-- [ ] T3 — S3. Slice customers: customer↔product favorites link, seed step 29, demo customer verified. Route: to be decided.
+  - [x] T2a — Throttle core: `ioredis` client, trusted client IP (M8), Redis counters that fail closed. Route: delegated (Writer trigger (a): parallel with T2c and T2d; owner L4). Commit `c919d5b`.
+  - [x] T2c — Account limits (M9): password 8–128 on register and update, before the reset token is consumed; at most 10 addresses. Route: delegated (as T2a). Commit `4ae7727`.
+  - [x] T2d — Email verification on (ADR 0004 point 5), Resend notification provider, verification and reset subscribers, spikes D6 / code lifetime / `verified_at`. Route: delegated (as T2a). Commit `386a27d`.
+  - [x] T2b — Auth throttles M4/M5/M7 on `/auth/customer/emailpass*`, the verification-request ownership guard, reset clears counters and revokes sessions (needs T2a). Route: delegated, phase 2. Commit `a9a096b`.
+  - [x] T2e — Demo customer seeded verified (S3 part moved here, L17): `ensureEmailVerified` in the demo layer (request + confirm through the auth module service, idempotent, no email: the event is emitted only by the core-flows workflow), `seed-check` reports it, shared `verifyCustomerEmail` test helper. Route: delegated (seam unit). Commit `3329166`.
+  - [x] T2f — Order lookup guard: owner check on `GET /store/orders/:id` and the guest-lookup throttle (needs T2a). Route: delegated, phase 2. Commit `95249c4`.
+- [ ] T3 — S3. Slice customers: customer↔product favorites link, seed step 29, the 100-favorites limit (M9). The demo customer's verified email was done in T2e (L18). Route: to be decided.
 - [ ] T4 — S4. Slice orders: MG-YYYY-NNNNNN order number and the ADR 0003 status projection. Route: to be decided.
 - [ ] T5 — S5. Slice Culqi provider: `pp_culqi_culqi` on region Perú with test keys, guards M11–M14, M16, M19, M23, webhook log-only (M18), spikes S1–S14 per ADR 0009. Route: to be decided.
 - [ ] T6 — S5. Slice daily payment report (M20, M21) to the Telegram `#pagos` channel. Route: to be decided.
@@ -41,6 +42,13 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P3 (T1 follow-up review, R2-001, suggestion) — `redisInteger`'s `settled` guard duplicates what a Promise already guarantees; calling `resolve`/`reject` directly would be shorter.
 - P4 (T1 follow-up review, R3-001, suggestion) — No test covers `redisInteger` rejecting on a connection closed before a full reply (a local TCP server that closes early would prove it). Test-support code only.
 - P5 (T1 second review, R3-001, suggestion) — No committed test covers the RESP helper's `AUTH`/`SELECT` pipelining, a refused `AUTH`, or the `rediss:` refusal (checked by hand only, L9). A fake-server unit test would pin them; merge with P4.
+- P7 (T2b) — If clearing the counters or revoking the sessions fails after a completed reset, the route logs the error and still answers success, because the password already changed and the token is spent. An attacker's session could therefore survive a Redis outage at that exact moment. Stricter option: answer 500. To be decided.
+- P8 (T2b) — With Redis down, or no `REDIS_URL` in development, sign-in, registration and reset are refused or answered generically (fail closed). Development therefore needs Redis running, as `docs/dev-setup.md` already says.
+- P9 (T2d) — Storefront page paths for the email links are proposals, because the contract map names none: `/cuenta/verificar?code=…` and `/cuenta/restablecer?token=…&email=…` (`src/emails/links.ts`). Confirm with the storefront (F4).
+- P10 (T2d) — The Resend provider is proven only against a mocked HTTP call. A real send needs `RESEND_API_KEY`, `RESEND_FROM` and a verified sending domain (F5).
+- P11 (T2 verifier, A1) — Admin sign-in (`/auth/user/emailpass`) is not throttled; ADR 0004 point 8 and M4 cover customers only. Decide whether admins get the same limits.
+- P12 (T2 verifier, A3) — IPv6 clients are keyed per full address, so a /64 can rotate addresses past the per-IP counters. Keying IPv6 by /64 is the usual fix.
+- P13 (T2 verifier, A4) — The "credential without a valid forwarded IP" alert only logs until the Telegram channel exists (T6).
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -91,3 +99,58 @@ Findings that appear after a slice's single review round (plus one correction) l
 - L10 (2026-11-30) — Second native review of the correction `0ccd798..b5bc073`, granted by the owner as an explicit exception to S6's one-round rule (the consent prompt named the rule; the owner chose "Review this change"). Lenses: risk, resilience, readability, reliability. Approved, lineage `review-bf2448148392d9f8`, acknowledged (authority burned). Two suggestions → P5, P6. No further correction for T1.
 - L11 (2026-12-04) — Second T1 verifier (odd-verify) on `b5bc073`: pass, no blockers. Evidence: diff matches L9; the project middleware runs after core's `authenticate` on `POST /auth/session` (one collection in `router.js`, insertion order per bucket); no other session creator in `@medusajs/medusa/dist`; bullmq 5.13.0 `BackoffOptions` matches; lint 0, typecheck 0, unit 225, module 138, HTTP 49; PR #12 CI pass. The rebuilt range `0ccd798..31dc55c` (already reviewed in two parts) was offered again: owner chose "Skip this time". T1 is done; PR #12 waits for the owner's merge.
 - L12 (2026-12-04) — Owner: "lsito ahora continuenmos que el lo que continua?" PR #12 was still open, so T2 starts locally on `feat/f3b-auth` from `feat/f3b-redis` (#604: one open PR while the next is prepared locally). The plan follows the L7 map. Demo-customer verification moves to T3, where S3 asks for it. Phase 1 runs T2a, T2c and T2d in parallel. Phase 2 runs T2b and T2f on top of T2a. Each unit owns one file under `src/api/middleware-routes/`, and the parent wires them in `src/api/middlewares.ts`.
+- L13 (2026-12-04) — T2a done (odd-worker, uncommitted until the slice's seam check). `ioredis` 5.11.1 is a direct dependency, added through `pnpm add`. New: `src/lib/redis-client.ts` (lazy, 1 s connect and command timeouts, injectable), `src/lib/client-ip.ts`, `src/lib/throttle.ts` (one Lua `INCR`+`EXPIRE` per rule; keys `throttle:<name>:<sha256>`; any Redis failure → `ThrottleUnavailableError`). RED (modules missing) → GREEN: unit 31, Redis integration 8. Limitation: `warnOncePerHour` only logs, per process; the Telegram channel arrives in T6. Parent spot check: T2a invented the header `x-client-ip`, but owner decision D9 (contract map C5) names `X-Forwarded-For`, trusted only with the storefront credential. T2b aligns `client-ip.ts` to the leftmost `X-Forwarded-For` IP. The secret header `x-storefront-secret` and env `STOREFRONT_SERVER_SECRET` are proposals, because C5 names none. Phase 2 (T2b, T2f) launched while T2c and T2d run.
+- L14 (2026-12-04) — T2c done (odd-worker). `src/api/middleware-routes/account-limits.ts`: password 8–128 code points (matches the storefront's `password-policy.ts`) on register and update; at most 10 addresses (Query count). Errors are `MedusaError` `INVALID_DATA` (400) with English text, since the contract map defines no codes. Ordering, from `routes-sorter.js`: the static `/auth/customer/emailpass/{register,update}` sorts before core's params routes, so a short password never burns the reset token (proven: rejected, then the same token works once). Core's `/store/customers/me*` authenticate sorts before the static `me/addresses` (unauthenticated → 401). RED → GREEN: unit 14/14 failing → passing; HTTP 5/9 failing with the routes disabled → 9/9. Its verification-required branch is not yet exercised; re-run after T2d.
+- L15 (2026-12-04) — T2f done (odd-worker).
+  - **Owner guard on `GET /store/orders/:id`:** `authenticate("customer", ["session","bearer"])` plus an owner check. Another customer's order, a guest order and an unknown id all answer the same 404. Anonymous callers get 401.
+  - **Order number:** `src/lib/order-number.ts` has `formatOrderNumber`, `parseOrderNumber` and `limaYearOf`. A `display_id` above 999999 throws, as ADR 0002 says ("No action is needed now", so no alert).
+  - **Guest tracking:** `POST /store/order-tracking` runs `trackOrderWorkflow`, where Query finds the order by `display_id`; the route then checks the Lima year and the email. Every mismatch answers one identical 404.
+  - **Tracking throttle:** 10 failures per 15 minutes, counted per IP and per email; only 404s count. Once a counter reaches the limit, even a correct lookup is refused. The route records the failure before answering, which avoids a race with `res.finish`. When Redis is down it answers 429 (fails closed).
+  - **429 body:** `{ code: "throttled", type: "too_many_requests", message }`. This shape is the writer's choice; the contract map gives only "F1 throttle copy".
+  - **200 body:** no email, no addresses and no `customer_id`.
+  - **Left for T4:** the ADR 0003 `status` and `timeline`, refunds, the delivery estimate and the comprobante, built by extending `toTrackedOrder`.
+  - **RED → GREEN:** unit: missing modules → 51/51. HTTP: 3 owner-guard tests fail with the routes emptied → 12/12. The tracking tests were written after the code, so they have no HTTP RED.
+  - **Risk:** item 2.
+- L16 (2026-12-04) — T2b done (odd-worker).
+  - **Client IP (D9):** `client-ip.ts` now trusts the leftmost `X-Forwarded-For` entry only when the request carries `x-storefront-secret`; `x-client-ip` was removed.
+  - **Throttles, all through `src/lib/throttle.ts`:**
+    - sign-in: IP+email 10, email 20, IP 50 per 15 minutes. Only 401s count. Over the limit, and with Redis down, it answers the same 401 body as a wrong password.
+    - reset request: 3 per hour per email, 30 per hour per IP. Over the limit, and with Redis down, it answers 201 and sends no email.
+    - registration and verification request: 10 per 15 minutes per IP. Over the limit it answers 429 `too_many_requests`.
+  - **Verification-request guard:** the `entity_id` must be the caller's own emailpass email, otherwise 403.
+  - **Reset completion:** a successful `/update` clears that email's counters, using a per-IP index set for the IP+email keys. `revokeCustomerSessions` then runs `SCAN` over `sess:*`, matches `auth_context.actor_id` and deletes the matches. Proven: the old cookie answers 401 after the reset.
+  - **RED → GREEN:** client-ip 6/16 failing → 16/16; session-revocation missing → 5/5; auth-throttle unit 31/31; HTTP 14/14; lint 0; typecheck 0.
+  - **Risk:** item 2.
+  - **Parent seam fix:** the registration cap made the HTTP suite order-dependent, because every spec registers from 127.0.0.1. `integration-tests/support/reset-throttles.ts`, wired through `setupFilesAfterEnv` in `jest.config.js` for `integration:http`, deletes only `throttle:*` keys before each test.
+  - **Open:** T2d's spike asserts that a session survives a reset (before T2b); it must now expect 401.
+- L17 (2026-12-04) — T2d done (odd-worker), but partial at the seam.
+  - **Verification on:** `medusa-config.ts` turns on `authVerificationsPerActor` for customers.
+  - **Notification config:** `src/config/notification.ts` uses the Resend provider when `RESEND_API_KEY` and `RESEND_FROM` are both set, and `notification-local` otherwise. Production refuses to boot without them or without an https `STOREFRONT_URL`. Setting only one of the two Resend variables also refuses.
+  - **Resend provider:** `src/modules/resend-notification` sends with `fetch`, a 10 s timeout and the `Idempotency-Key` header, and throws on any non-2xx answer.
+  - **Subscribers and copy:** subscribers for `auth.verification_requested` (email only) and `auth.password_reset` (customers only). The templates in `src/emails/` are in Spanish with "tú".
+  - **Spikes, all asserted in `auth-verification.spec.ts`:**
+    - D6: `POST /store/customers` with the registration token creates the customer while verification is pending. Sign-in still answers `verification_required`. A session opened with the actorless token gets 401 on `/store/customers/me`.
+    - Flow: request (201) → email with the code → confirm (200) → `verified_at` is set → sign-in works. Reusing the code fails.
+    - Code lifetime: 900 s. Shown by moving the clock: 901 s gives "Verification code has expired", 895 s is accepted.
+    - Reset: the token lasts 15 minutes and is single-use. Medusa alone does not revoke sessions; the T2b middleware does.
+  - **RED → GREEN:** unit, missing modules → 31/31. HTTP, with verification turned off, 2/6 failed → 6/6.
+  - **Seam break:** the demo customer can no longer sign in, because the seed writes no verified row, so `seed-demo.spec.ts` fails, and `session-redis.spec.ts` probably too. The full HTTP run was killed for low memory while four writers were running. Because this slice causes the break, the demo-verified part of S3 moves into T2 (seam unit, odd-worker).
+- L18 (2026-12-04) — Seam unit T2e (odd-worker): the demo customer is now seeded with a verified email. RED: the verification-row test failed (`Expected length: 1, Received length: 0`), and with the call disabled, sign-in answered `verification_required: true`. GREEN: seed-demo 11/11, session-redis 2/2, auth-verification 6/6, seed-all 6/6, unit src/scripts 73, lint 0, typecheck 0. The seed-demo spec now sets `REDIS_URL` (P8). Work-unit commits on `feat/f3b-auth`: `c919d5b` T2a, `4ae7727` T2c, `386a27d` T2d, `a9a096b` T2b, `95249c4` T2f, `3329166` T2e (`31dc55c..3329166`: 49 files, about 5.8k lines, most of them tests). Independent verifier (odd-verify) launched over the whole slice: risk item 2 (security).
+- L19 (2026-12-04) — Independent verifier (odd-verify) on `31dc55c..3329166`.
+  - **Checks:** lint 0; typecheck 0; unit 390; module 138; HTTP 13 suites, 100 tests. The HTTP run includes `account-limits.spec.ts` with verification on, which closes the re-run asked for in L14.
+  - **Mechanisms:** every S2 mechanism passes, M6 is correctly absent, and the S3 demo-verified part passes.
+  - **Security reading:** no email-existence leak; `X-Forwarded-For` is ignored without the secret (D9); the verification guard holds (256-bit codes); session revocation scans `<redisPrefix>sess:*`, skips bad JSON and touches only the customer's sessions; the Resend key is never logged.
+  - **Blocker B1:** concurrent requests can overrun the sign-in and tracking throttles, because the counter is checked and then counted later. This goes to the slice's one bounded correction (odd-worker): reserve atomically, refund on success, and the verifier's 40-request burst probe as a test.
+  - **Advisories:** A2 (no production guard for `STOREFRONT_SERVER_SECRET`) goes into the same correction; A1, A3 and A4 → P11–P13; A5 (100 favorites) → T3.
+  - **L16 open item closed:** the T2e seam unit reworded the `auth-verification.spec.ts` spike. It now proves only that Medusa's own password update does not revoke sessions. `auth-throttle.spec.ts` proves that the route revokes them: the old cookie gets 401.
+  - **Native review of these notes** (owner granted): approved, lineage `review-0f5280af3ae280f5`, acknowledged. Its findings (T3 still listing the demo customer, this open item, the account-limits re-run) are fixed in this entry and in T3's line.
+- L20 (2026-12-04) — B1 correction (odd-worker).
+  - **Atomic counters:** `src/lib/throttle.ts` gains `reserve(rules)` and `release(rules)`. One Lua script increments every rule's counter only when none is already at its limit, so a refused request takes no slot.
+  - **Sign-in:** reserves before Medusa and releases unless the answer is 401.
+  - **Guest tracking:** reserves before the lookup and releases unless the answer is 404.
+  - **Unchanged:** reset requests and registration already did an atomic `INCR` and then compared, so they were race-free.
+  - **A2:** `src/config/storefront.ts` refuses to boot in production unless `STOREFRONT_SERVER_SECRET` is at least 32 characters.
+  - **RED → GREEN:** the sign-in burst of 40 concurrent wrong passwords: 40 reached Medusa → at most 10, the counter ends at exactly 10, and the next correct password is refused. Tracking burst of 30: 30 reached the lookup → at most 10. `throttle-core.spec.ts` shows that 100 concurrent reserves admit exactly 10.
+  - **Checks:** unit `src/lib src/api src/config` 174; HTTP throttle-core 16, auth-throttle 15, order-guards 13, account-limits 9; lint 0; typecheck 0.
+  - **Known edges, written in the code:** a release that arrives after its window expired takes one hit off the next window; a request the client aborts keeps its slot, which errs on the strict side.
+  - **Docs:** `docs/dev-setup.md` documents the new env vars.
