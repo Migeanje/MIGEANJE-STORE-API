@@ -49,6 +49,14 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P11 (T2 verifier, A1) — Admin sign-in (`/auth/user/emailpass`) is not throttled; ADR 0004 point 8 and M4 cover customers only. Decide whether admins get the same limits.
 - P12 (T2 verifier, A3) — IPv6 clients are keyed per full address, so a /64 can rotate addresses past the per-IP counters. Keying IPv6 by /64 is the usual fix.
 - P13 (T2 verifier, A4) — The "credential without a valid forwarded IP" alert only logs until the Telegram channel exists (T6).
+- P14 (G1 review, R4-001) — The shared Redis client swallows connection errors without logging them, so a fail-closed outage leaves no cause in the logs.
+- P15 (G1 review, R3-001) — The `client-ip` "secret missing" test never exercises the missing-secret path, because the helper's default argument swallows `undefined`.
+- P16 (G1 review, R3-002) — IPv6 normalization only lowercases and strips the zone, so different spellings of one address produce different keys. Merge with P12.
+- P17 (G3 review, R1-001/R4-002/R2-001) — `auth-verification.spec.ts` runs `flushdb` on an inherited `REDIS_URL` and uses database 7 only as a fallback. A developer who exports `REDIS_URL` would lose that database's data.
+- P18 (G3 review, R4-001/R3-001) — Email retries depend on the Redis event bus (`attempts: 3` with backoff, T1). In development, the local event bus has no retries.
+- P19 (G3 review, suggestions R2-002–R2-004, R3-002) — The unused `storefrontUrl` field; the indirect URL parse error; the duplicated secret digest in both subscribers; the unknown-address reset test does not wait for the subscribers.
+- P20 (G6 review, R3-001) — A released slot keeps the window anchored at the first reservation, so a success can start a window that failures then use only briefly. This is a fixed-window property: about 2× the limit across a boundary.
+- P21 (G6 review, R3-002) — The burst test sets only an upper bound on calls to `authenticate`; it should also require exactly 10.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -154,3 +162,22 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Checks:** unit `src/lib src/api src/config` 174; HTTP throttle-core 16, auth-throttle 15, order-guards 13, account-limits 9; lint 0; typecheck 0.
   - **Known edges, written in the code:** a release that arrives after its window expired takes one hit off the next window; a request the client aborts keeps its slot, which errs on the strict side.
   - **Docs:** `docs/dev-setup.md` documents the new env vars.
+- L21 (2026-12-04) — Bounded recheck (odd-verify) on `67f5ad2`: B1 closed (sign-in and tracking reserve before core or the lookup; reserve/release Lua is all-or-nothing and keeps TTLs; auth-throttle 15, order-guards 13, throttle-core 16), A2 closed (`NODE_ENV=production pnpm medusa db:migrate` with valid dummy env refuses an empty or short secret with "STOREFRONT_SERVER_SECRET must be set to at least 32 characters in production", and passes config with 32 characters). Gates: lint 0, typecheck 0, unit 412, HTTP 110. The "FAIL Apple variants … APL-MFHP4" line in the HTTP log is the intended negative case of `seed-all.spec.ts` (F3a), not a failure. Native review of the whole range `0ccd798..5cdc98c` (owner granted) stopped at preflight with `lens_context_budget_exceeded` (6,687 lines; no authority created). Review split into six groups of at most about 1,800 lines (G1 `31dc55c..c919d5b`, G2 `..4ae7727`, G3 `..386a27d`, G4 `..a9a096b`, G5 `..95249c4`, G6 `..5cdc98c`), each reviewed in a detached worktree under `MIGEANJE-STORE-API-worktrees/` so the main checkout never moves; the owner granted all six.
+- L22 (2026-12-04) — Native review of T2, one group at a time (owner granted all six).
+  - **Scope:** the commits `0ccd798..31dc55c` belong to T1 and were already reviewed there (L8, L10). That answers the suggestion from the L21 notes review.
+  - **G1** (`review-bf090010b526f665`), **G3**, **G6** and the L21 notes (`review-3614805e1d2a6f16`): approved and acknowledged. Their advisories are P14–P21.
+  - **G2, G4, G5:** each asked for one bounded correction.
+    - G4 and G5 found the B1 race again. It is already fixed in `67f5ad2`, which sits inside the approved G6.
+    - G2 found a new CRITICAL issue: a percent-encoded path segment (for example `/auth/%63ustomer/emailpass/register`) reaches core's `:actor_type/:auth_provider` routes while skipping our literal matchers. That bypasses the password limit, and probably every throttle on those routes.
+  - **Owner decision, verbatim choice:** "Sí, liberar las 3 (Recomendado)". The G2, G4 and G5 lineages were released with `gentle-ai review abandon` (reason `operator_disposition`, maintainer authorization recorded; `review-4eab4d76516eaf63`, `review-dc75e9e5eb24430c`, `review-226f0f13fce312c6`). Releasing does not approve them.
+  - **Open:** the encoding bypass is being fixed on the branch by an odd-worker, test-first with probes, and that fix gets its own review.
+- L23 (2026-12-04) — Fix for the G2 CRITICAL finding (odd-worker), commit `68ba487`.
+  - **Probes (RED, `integration-tests/http/route-bypass.spec.ts`):** these encoded spellings reached core without our checks:
+    - register (`/auth/%63ustomer/emailpass/register` and `/auth/customer/%65mailpass/register`, 5-character password accepted);
+    - sign-in (a token was issued with the throttle skipped);
+    - reset request (throttle skipped);
+    - update (`validateToken` ran before the length check).
+  - **Not bypassable:** encoded literal segments (404), an upper-case actor (core refuses it), the verification request, addresses, `/store/orders/:id` (our matcher is parameterised too) and order tracking.
+  - **Fix:** `src/api/middleware-routes/route-guards.ts` is a global (method-less) middleware, so it sorts first. It answers 400 `invalid_data` for any `/auth` or `/store` path that percent-encodes an unreserved character. Reserved escapes and query strings stay allowed. Params matchers were rejected: they would sort after core's `validateToken` and burn the reset token.
+  - **RED → GREEN:** route-bypass 19 failed of 23 → 22/22. The guard's unit tests (19) were written after the code. Also green: unit `src/api` 93; auth-throttle 15; account-limits 9; session-redis 2; order-guards 13; auth-verification 6; lint 0; typecheck 0.
+  - **Risk:** item 2.
