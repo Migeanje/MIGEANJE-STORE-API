@@ -24,7 +24,7 @@
    - Sign-in runs in a Next.js server action: `POST /auth/customer/emailpass`, then `POST /auth/session` with the returned JWT. The JWT is used once and never stored.
    - The Next.js server keeps Medusa's session id in its own cookie on the storefront domain: `httpOnly`, `Secure`, `SameSite=Lax`, path `/`. Server-side calls to Medusa forward it as the session cookie. The browser never calls Medusa with credentials.
    - Logout calls `DELETE /auth/session`, which destroys the session in Medusa, then deletes the storefront cookie.
-3. **Session lifetime: 7 days**, as in F1 (approved, D4). `sessionOptions.ttl` and the storefront cookie's `maxAge` are both 7 days. `rolling: false` (proposed): the session ends 7 days after sign-in, as in F1.
+3. **Session lifetime: 7 days**, as in F1 (approved, D4). `sessionOptions.ttl` and the storefront cookie's `maxAge` are both 7 days. `rolling: false` (proposed): the session ends 7 days after sign-in, as in F1. Admin (`user`) sessions last 10 hours, decided by the owner on 2026-11-30 after review finding R1-001; customer sessions stay 7 days. A project middleware on `POST /auth/session` (`src/api/session-lifetime.ts`) shortens the cookie and the Redis key for any actor that is not a customer.
 4. **Redis in production** (approved, D4). `redisUrl` is required in production so sessions survive restarts and are shared between instances. Development may keep in-memory sessions.
 5. **Email verification is required to sign in** (proposed). `http.authVerificationsPerActor` is on for `customer` with `emailpass` and `entity_type: "email"`.
    - Registration sends the verification email (subscriber on `auth.verification_requested`, sent through Resend).
