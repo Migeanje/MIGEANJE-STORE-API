@@ -439,6 +439,21 @@ async function catalogChecks(container: MedusaContainer) {
   return results
 }
 
+/** The demo email has a verified `auth_verification` row (ADR 0004 point 5). */
+async function demoVerificationCheck(
+  container: MedusaContainer,
+): Promise<CheckResult> {
+  const name = "Demo email verified"
+  const auth = container.resolve(Modules.AUTH)
+  const verifications = await auth.listAuthVerifications({
+    entity_id: DEMO_ACCOUNT.email,
+    entity_type: "email",
+  })
+  return verifications.some((verification) => verification.verified_at)
+    ? pass(name)
+    : fail(name, `no verified auth_verification row for ${DEMO_ACCOUNT.email}`)
+}
+
 async function demoChecks(container: MedusaContainer) {
   const results: CheckResult[] = []
   const skus = PRODUCTS.flatMap((product) =>
@@ -477,6 +492,7 @@ async function demoChecks(container: MedusaContainer) {
       (customers[0]?.addresses ?? []).map((a) => a.address_name).sort(),
       DEMO_ACCOUNT.addresses.map((a) => a.label).sort(),
     ),
+    await demoVerificationCheck(container),
     skipped(
       "Demo supplier and 7 offers",
       "the procurement module does not exist",

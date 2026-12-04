@@ -6,6 +6,7 @@ import {
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { ADMIN_SESSION_TTL_MS, SESSION_TTL_MS } from "../../src/config/redis"
 import { redisInteger } from "../support/redis-command"
+import { verifyCustomerEmail } from "../support/verify-customer"
 
 jest.setTimeout(120 * 1000)
 
@@ -57,6 +58,7 @@ medusaIntegrationTestRunner({
             },
           },
         )
+        await verifyCustomerEmail(getContainer(), EMAIL)
         const login = await api.post("/auth/customer/emailpass", {
           email: EMAIL,
           password: PASSWORD,

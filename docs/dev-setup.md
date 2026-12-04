@@ -107,11 +107,19 @@ AUTH_CORS=http://localhost:3000,http://localhost:5173,http://localhost:9000
 JWT_SECRET=<long-random-string>
 COOKIE_SECRET=<another-long-random-string>
 REDIS_URL=redis://localhost:6379
+STOREFRONT_URL=http://localhost:3000
+STOREFRONT_SERVER_SECRET=<third-long-random-string>
+# Optional in development; required in production:
+# RESEND_API_KEY=<resend-api-key>
+# RESEND_FROM=Migeanje Store <hola@your-verified-domain>
 SEED_DEMO_PASSWORD=<demo-password>
 ```
 
 - `3000` is the storefront's Next.js dev server; `5173` and `9000` serve the Medusa admin.
-- `REDIS_URL` stores sessions in Redis (customers 7 days, admin users 10 hours) and turns on the Redis event bus (`src/config/redis.ts`). Without it, development keeps sessions in memory and uses the local event bus; production refuses to boot without it.
+- `REDIS_URL` stores sessions in Redis (customers 7 days, admin users 10 hours) and turns on the Redis event bus (`src/config/redis.ts`). Without it, development keeps sessions in memory and uses the local event bus; production refuses to boot without it. Development also needs Redis running: the sign-in, registration and reset throttles refuse requests when Redis is unreachable (ADR 0004 point 8).
+- `STOREFRONT_URL` is the base of the links in verification and password-reset emails. Production requires an `https` URL.
+- `STOREFRONT_SERVER_SECRET` is the credential the storefront server sends in `x-storefront-secret`. Only requests carrying it may forward the customer's IP in `X-Forwarded-For` (decision D9). Without it, every request is counted by its own address. The storefront uses the same value. Production requires at least 32 characters (`src/config/storefront.ts`).
+- `RESEND_API_KEY` and `RESEND_FROM` send customer emails through Resend. Set both or neither. Without them, development logs emails through the local notification provider. Production refuses to boot without them.
 - `SEED_DEMO_PASSWORD` is the password of the public demo account `demo@migeanje.pe` (8 to 128 characters). Only the seed's demo layer reads it; it refuses to run without it and when `NODE_ENV` is `production`.
 - Generate each secret with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 
