@@ -156,6 +156,54 @@ async function ensureCustomer(
 }
 
 /**
+ * The demo email, verified (ADR 0004 point 5; docs/seed-plan.md, step 27).
+ * Medusa's sign-in refuses an identity without a verified `auth_verification`
+ * row, so the seed requests one through the auth module service and confirms
+ * it with the returned code. The service emits no event (the
+ * `auth.verification_requested` event comes from the core-flows workflow
+ * behind `POST /auth/verification/request`), so no email is sent. Nothing
+ * runs when a verified row already exists.
+ */
+async function ensureEmailVerified(container: MedusaContainer): Promise<void> {
+  const auth = container.resolve(Modules.AUTH)
+  const { email } = DEMO_ACCOUNT
+
+  const [identity] = await auth.listProviderIdentities({
+    entity_id: email,
+    provider: "emailpass",
+  })
+  if (!identity?.auth_identity_id) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `The demo account ${email} has no emailpass identity to verify.`,
+    )
+  }
+
+  const [existing] = await auth.listAuthVerifications({
+    auth_identity_id: identity.auth_identity_id,
+    entity_id: email,
+    entity_type: "email",
+  })
+  if (existing?.verified_at) {
+    return
+  }
+
+  const requested = (await auth.requestAuthVerification({
+    auth_identity_id: identity.auth_identity_id,
+    entity_id: email,
+    entity_type: "email",
+    code_provider: "token",
+  })) as { code?: string }
+  if (!requested.code) {
+    throw new MedusaError(
+      MedusaError.Types.UNEXPECTED_STATE,
+      `No verification code was issued for ${email}.`,
+    )
+  }
+  await auth.confirmAuthVerification({ code: requested.code })
+}
+
+/**
  * Step 28: the demo addresses, keyed by customer and `address_name`. The
  * address `province` is `subdivisionOf(postal_code)` (ubigeo-shipping), so the
  * reference layer must have run.
@@ -210,7 +258,8 @@ async function ensureAddresses(
 }
 
 /**
- * Demo layer (docs/seed-plan.md, steps 24 and 27–28). It refuses to run when
+ * Demo layer (docs/seed-plan.md, steps 24 and 27–28), with the demo email
+ * verified. It refuses to run when
  * `NODE_ENV` is `production` and without the demo password variable, before
  * it writes anything.
  *
@@ -229,6 +278,7 @@ export async function seedDemo(
 
   const stockLevels = await seedStock(container)
   const customer = await ensureCustomer(container, password)
+  await ensureEmailVerified(container)
   const addresses = await ensureAddresses(container, customer.id)
 
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)

@@ -237,7 +237,7 @@ Development and staging only. The account is public by design: anyone who knows 
 | Password | `SEED_DEMO_PASSWORD` environment variable, 8 to 128 characters ([ADR 0004](adr/0004-customer-auth.md)). The step refuses to run without it. The F1 hash is not ported: Medusa hashes on register |
 | `firstName` "Lucía", `lastName` "Demo" | `first_name`, `last_name` |
 | `phone` "900000000" | `phone` |
-| `emailVerifiedAt` | Verified, as [ADR 0004](adr/0004-customer-auth.md) requires. How a script marks an identity verified is not documented. Not verified; F3 spike. Fallback: verify once through the development mailbox |
+| `emailVerifiedAt` | Verified, as [ADR 0004](adr/0004-customer-auth.md) requires. The step calls the auth module service: `requestAuthVerification` (`entity_type: "email"`, `entity_id` the email, `code_provider: "token"`), then `confirmAuthVerification` with the returned code. The service emits no `auth.verification_requested` event (the core-flows workflow behind `POST /auth/verification/request` does), so no email is sent. Idempotent: nothing runs when a verified `auth_verification` row exists. `seed-check` fails when it is missing |
 | `document`: DNI 00000000 | Not seeded. Accounts keep no document (contract map C4, decision D8) |
 | `id`, `createdAt` | Not ported. Medusa assigns them |
 
@@ -361,7 +361,6 @@ Steps 4 and 5 need the F3 cart hooks ([ADR 0007](adr/0007-availability-mapping.m
 
 - Whether `createProductsWorkflow` accepts a product without options (10 products have none). Fallback: one default option.
 - The input names `category_ids`, `collection_id` and `tag_ids`: they are not listed on the workflow page. F3 checks them against the installed types.
-- How a script marks the demo auth identity verified.
 - Whether the store product routes return the Apple variants without a `pen` price (no `calculated_price`) or hide them. If hidden, the storefront needs a custom route for the Apple line.
 - A tax region without a default rate computes zero tax ([ADR 0008](adr/0008-regime-flags.md)).
 - `manual_manual` is registered in a new project, as the starter assumes.
