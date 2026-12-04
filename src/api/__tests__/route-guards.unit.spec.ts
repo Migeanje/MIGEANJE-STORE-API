@@ -1,7 +1,9 @@
 import type { MedusaError } from "@medusajs/framework/utils"
 import {
   hasEncodedUnreserved,
+  hasUnsafeAuthPath,
   rejectEncodedUnreserved,
+  rejectUnsafeAuthPath,
   routeGuardRoutes,
 } from "../middleware-routes/route-guards"
 
@@ -60,6 +62,13 @@ describe("rejectEncodedUnreserved", () => {
 })
 
 describe("routeGuardRoutes", () => {
+  it("uses the allow-list on /auth and the encoding rule on /store", () => {
+    expect(routeGuardRoutes.map((route) => route.middlewares)).toEqual([
+      [rejectUnsafeAuthPath],
+      [rejectEncodedUnreserved],
+    ])
+  })
+
   it("is global (no method) on /auth and /store", () => {
     expect(
       routeGuardRoutes.map((route) => [
@@ -71,5 +80,55 @@ describe("routeGuardRoutes", () => {
       ["/auth", undefined, undefined],
       ["/store", undefined, undefined],
     ])
+  })
+})
+
+describe("hasUnsafeAuthPath", () => {
+  it.each([
+    "/auth/customer/emailpass",
+    "/auth/customer/emailpass/reset-password",
+    "/auth/token/refresh",
+    "/auth/session",
+    "/auth/mfa/factors/fac_01/verify",
+    "/auth/customer/emailpass/register/",
+    "/AUTH/CUSTOMER/EMAILPASS",
+    "/auth/customer/emailpass?a=b%20c.d;e",
+  ])("lets %s through", (url) => {
+    expect(hasUnsafeAuthPath(url)).toBe(false)
+  })
+
+  it.each([
+    "/auth/%63ustomer/emailpass",
+    "/auth/%2563ustomer/emailpass",
+    "/auth/customer;x=y/emailpass",
+    "/auth/customer%00/emailpass",
+    "/auth/custom%C3%A9r/emailpass",
+    "/auth/сustomer/emailpass",
+    "/auth/customer/emailpass.",
+    "/auth/customer/%u006fmailpass",
+  ])("refuses %s", (url) => {
+    expect(hasUnsafeAuthPath(url)).toBe(true)
+  })
+})
+
+describe("rejectUnsafeAuthPath", () => {
+  const run = (originalUrl: string) => {
+    const next = jest.fn()
+    rejectUnsafeAuthPath({ originalUrl, url: "/" } as never, {} as never, next)
+    return next
+  }
+
+  it("answers invalid_data for an unsafe path", () => {
+    const error = run("/auth/customer;x=y/emailpass").mock
+      .calls[0][0] as MedusaError
+
+    expect(error.type).toEqual("invalid_data")
+    expect(error.message).toEqual(
+      "The /auth path may only contain letters, digits, '-', '_' and '/'",
+    )
+  })
+
+  it("continues for a clean path", () => {
+    expect(run("/auth/customer/emailpass").mock.calls).toEqual([[]])
   })
 })

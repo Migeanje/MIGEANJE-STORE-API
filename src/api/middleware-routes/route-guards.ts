@@ -24,6 +24,14 @@ import { MedusaError } from "@medusajs/framework/utils"
  * characters (`%20`, `%2F`, ...) stay allowed. Registered without a method it
  * is a global middleware, the first bucket in the sorted order, so it runs
  * ahead of every project and core route middleware under its prefix.
+ *
+ * `/auth` gets a strict allow-list instead: core's `:actor_type` accepts any
+ * decoded string, so `/auth/customer;x=y/...`, `%00`, double encoding, accents
+ * and lookalike letters were all served by core while skipping our literal
+ * matchers. Every route under `/auth` in `@medusajs/medusa` (actor type,
+ * provider, `register`, `callback`, `update`, `reset-password`, `session`,
+ * `token/refresh`, `verification/*`, `mfa/*`, ids) uses only letters, digits,
+ * `-`, `_` and `/` in its path, so anything else is refused.
  */
 const PERCENT_ESCAPE = /%([0-9a-f]{2})/gi
 const UNRESERVED = /^[A-Za-z0-9\-._~]$/
@@ -54,7 +62,28 @@ export const rejectEncodedUnreserved = (
   return next()
 }
 
+const AUTH_ALLOWED_PATH = /^[A-Za-z0-9/_-]*$/
+
+export const hasUnsafeAuthPath = (url: string): boolean =>
+  !AUTH_ALLOWED_PATH.test(url.split(/[?#]/, 1)[0])
+
+export const rejectUnsafeAuthPath = (
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction,
+) => {
+  if (hasUnsafeAuthPath(req.originalUrl ?? req.url)) {
+    return next(
+      new MedusaError(
+        MedusaError.Types.INVALID_DATA,
+        "The /auth path may only contain letters, digits, '-', '_' and '/'",
+      ),
+    )
+  }
+  return next()
+}
+
 export const routeGuardRoutes: MiddlewareRoute[] = [
-  { matcher: "/auth", middlewares: [rejectEncodedUnreserved] },
+  { matcher: "/auth", middlewares: [rejectUnsafeAuthPath] },
   { matcher: "/store", middlewares: [rejectEncodedUnreserved] },
 ]

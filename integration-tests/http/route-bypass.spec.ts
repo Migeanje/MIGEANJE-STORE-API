@@ -1,3 +1,4 @@
+import http from "node:http"
 import { createApiKeysWorkflow } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { verifyCustomerEmail } from "../support/verify-customer"
@@ -11,6 +12,8 @@ process.env.REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379"
 const PASSWORD = "route-bypass-password"
 const ENCODED_MESSAGE =
   "The request path must not percent-encode unreserved characters"
+const AUTH_MESSAGE =
+  "The /auth path may only contain letters, digits, '-', '_' and '/'"
 const PASSWORD_MESSAGE = "Password must be between 8 and 128 characters"
 
 /**
@@ -85,7 +88,7 @@ medusaIntegrationTestRunner({
       }) => {
         expect(response.status).toEqual(400)
         expect(response.data.type).toEqual("invalid_data")
-        expect(response.data.message).toEqual(ENCODED_MESSAGE)
+        expect([ENCODED_MESSAGE, AUTH_MESSAGE]).toContain(response.data.message)
       }
 
       describe("registration and password update (password length)", () => {
@@ -247,6 +250,175 @@ medusaIntegrationTestRunner({
           )
 
           expectEncodedRefusal(response)
+        })
+      })
+
+      // axios and URL normalise paths, so the raw probes go through node http.
+      const raw = (
+        method: "GET" | "POST",
+        path: string,
+        body?: unknown,
+        headers: Record<string, string> = {},
+      ) =>
+        new Promise<{ status: number; data: Record<string, unknown> }>(
+          (resolve, reject) => {
+            const base = new URL(api.defaults.baseURL as string)
+            const payload = body === undefined ? "" : JSON.stringify(body)
+            const request = http.request(
+              {
+                host: base.hostname,
+                port: base.port,
+                method,
+                path,
+                headers: {
+                  "content-type": "application/json",
+                  "content-length": Buffer.byteLength(payload),
+                  ...headers,
+                },
+              },
+              (response) => {
+                let text = ""
+                response.on("data", (chunk) => {
+                  text += chunk
+                })
+                response.on("end", () => {
+                  let data: Record<string, unknown> = {}
+                  try {
+                    data = JSON.parse(text)
+                  } catch {
+                    data = { raw: text }
+                  }
+                  resolve({ status: response.statusCode ?? 0, data })
+                })
+              },
+            )
+            request.on("error", reject)
+            request.end(payload)
+          },
+        )
+
+      describe("every other spelling of an /auth path (allow-list)", () => {
+        const spellings = [
+          ["double encoding", "/auth/%2563ustomer/emailpass/register"],
+          ["a path parameter", "/auth/customer;x=y/emailpass/register"],
+          ["an encoded NUL", "/auth/customer%00/emailpass/register"],
+          ["an encoded accent", "/auth/custom%C3%A9r/emailpass/register"],
+          ["a Cyrillic lookalike", "/auth/%D1%81ustomer/emailpass/register"],
+          ["a dot", "/auth/customer/emailpass./register"],
+        ]
+
+        it.each(spellings)(
+          "refuses a 5-character password through %s",
+          async (_label, rawPath) => {
+            const email = nextEmail()
+            const response = await raw("POST", rawPath, {
+              email,
+              password: "abcde",
+            })
+
+            expect(response.status).toEqual(400)
+            expect(response.data.token).toBeUndefined()
+            // No account exists, so the canonical sign-in finds nothing.
+            const signIn = await raw("POST", "/auth/customer/emailpass", {
+              email,
+              password: "abcde",
+            })
+            expect(signIn.status).toEqual(401)
+          },
+        )
+
+        it("answers the allow-list message", async () => {
+          const response = await raw(
+            "POST",
+            "/auth/customer;x=y/emailpass/register",
+            { email: nextEmail(), password: "abcde" },
+          )
+
+          expect(response.status).toEqual(400)
+          expect(response.data.type).toEqual("invalid_data")
+          expect(response.data.message).toEqual(AUTH_MESSAGE)
+        })
+
+        it("does not let a path parameter reach the update token check", async () => {
+          const response = await raw(
+            "POST",
+            "/auth/customer;x=y/emailpass/update",
+            { email: nextEmail(), password: "abcde" },
+            { authorization: "Bearer not-a-real-token" },
+          )
+
+          expect(response.status).toEqual(400)
+          expect(response.data.message).toEqual(AUTH_MESSAGE)
+        })
+
+        it.each([
+          "/auth/%C1%A3ustomer/emailpass",
+          "/auth/%C0%AF/emailpass",
+          "/auth/%u006fustomer/emailpass",
+        ])(
+          "answers 400, not 500, for the overlong sequence %s",
+          async (path) => {
+            const response = await raw("POST", path, {
+              email: nextEmail(),
+              password: PASSWORD,
+            })
+
+            expect(response.status).toEqual(400)
+          },
+        )
+      })
+
+      describe("/store spellings do not skip the project middlewares", () => {
+        it.each([
+          ["a path parameter", "/store/customers/me/addresses;x=y"],
+          ["an encoded NUL", "/store/customers/me%00/addresses"],
+          ["double encoding", "/store/customers/%256de/addresses"],
+          ["an encoded accent", "/store/customers/m%C3%A9/addresses"],
+        ])("never creates an address through %s", async (_label, path) => {
+          const token = await signUp(nextEmail())
+          const response = await raw(
+            "POST",
+            path,
+            {
+              first_name: "Ana",
+              last_name: "Quispe",
+              address_1: "Calle 1",
+              city: "Lima",
+              country_code: "pe",
+              postal_code: "150101",
+            },
+            store(token),
+          )
+
+          expect(response.status).not.toEqual(200)
+          expect(response.data.customer).toBeUndefined()
+        })
+
+        it.each([
+          "/store/orders/order_01;x=y",
+          "/store/orders/order%2501",
+          "/store/orders/order_01%00",
+        ])("does not serve the order lookup at %s", async (path) => {
+          const response = await raw("GET", path, undefined, store())
+
+          expect(response.status).not.toEqual(200)
+          expect(response.data.order).toBeUndefined()
+        })
+
+        it.each([
+          "/store/order-tracking;x=y",
+          "/store/order-tracking%00",
+          "/store/order-%2574racking",
+        ])("does not serve order tracking at %s", async (path) => {
+          const response = await raw(
+            "POST",
+            path,
+            { email: "a@example.com", display_id: 1 },
+            store(),
+          )
+
+          expect(response.status).not.toEqual(200)
+          expect(response.data.order).toBeUndefined()
         })
       })
 
