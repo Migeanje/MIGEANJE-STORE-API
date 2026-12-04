@@ -57,6 +57,9 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P19 (G3 review, suggestions R2-002–R2-004, R3-002) — The unused `storefrontUrl` field; the indirect URL parse error; the duplicated secret digest in both subscribers; the unknown-address reset test does not wait for the subscribers.
 - P20 (G6 review, R3-001) — A released slot keeps the window anchored at the first reservation, so a success can start a window that failures then use only briefly. This is a fixed-window property: about 2× the limit across a boundary.
 - P21 (G6 review, R3-002) — The burst test sets only an upper bound on calls to `authenticate`; it should also require exactly 10.
+- P22 (bypass fix review, R2-001/R3-003) — The shared refusal assertion in `route-bypass.spec.ts` accepts either guard message. Pick the expected message by path prefix.
+- P23 (bypass fix review, R3-001) — The update-path probe does not show that a valid reset token survives the refusal and still works on the canonical path.
+- P24 (bypass fix review, R3-002/R2-002) — The `/store` probes assert only "not 200 and no data". Make them assert who answered, and say in `route-guards.ts` why `/store` keeps the narrower rule (product handles use reserved escapes).
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -181,3 +184,16 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Fix:** `src/api/middleware-routes/route-guards.ts` is a global (method-less) middleware, so it sorts first. It answers 400 `invalid_data` for any `/auth` or `/store` path that percent-encodes an unreserved character. Reserved escapes and query strings stay allowed. Params matchers were rejected: they would sort after core's `validateToken` and burn the reset token.
   - **RED → GREEN:** route-bypass 19 failed of 23 → 22/22. The guard's unit tests (19) were written after the code. Also green: unit `src/api` 93; auth-throttle 15; account-limits 9; session-redis 2; order-guards 13; auth-verification 6; lint 0; typecheck 0.
   - **Risk:** item 2.
+- L24 (2026-12-04) — Independent verifier on `68ba487`.
+  - **Gates:** lint 0; typecheck 0; unit 431; HTTP 132 across 14 suites.
+  - **Blocker, still open:** the bypass is not closed. Core's `:actor_type` accepts any decoded string, so these spellings still created accounts with a 5-character password: `/auth/%2563ustomer/…` (double encoding), `/auth/customer;x=y/…`, `/auth/customer%00/…`, `/auth/custom%C3%A9r/…` and `/auth/%D1%81ustomer/…` (a Cyrillic lookalike). `/auth/customer;x=y/emailpass/update` still reached core's `validateToken`.
+  - **Not bypassable:** single-encoded unreserved characters, `//`, `/./`, `/../`, mixed case (Express matches literals case-insensitively, so our middlewares ran) and trailing slashes.
+  - **Advisories:** overlong UTF-8 under `/auth` gives a 500 "Failed to decode param" (pre-existing); on `/store`, core's publishable-key check runs before the guard.
+  - **Next:** the blocker still fails at recheck, so the correction bounds allow a second and last correction (odd-worker). It is a strict allow-list: under `/auth`, the raw path may contain only `[A-Za-z0-9/_-]`. The verifier's probes become regression tests.
+- L25 (2026-12-04) — Second and last correction (odd-worker), commit `3527548`.
+  - **Fix:** under `/auth`, the raw path may contain only `[A-Za-z0-9/_-]`; anything else answers 400 `invalid_data`. Every core `/auth` route fits, checked by filename in `@medusajs/medusa/dist/api/auth/**`. The `/store` rule is unchanged: its probes (`;x=y`, `%00`, double encoding) never reached a handler while skipping ours.
+  - **Probes:** every verifier variant now answers 400. The canonical sign-in with the 5-character password then answers 401, because no account was created. The update path no longer reaches `validateToken`. Overlong UTF-8 now answers 400 instead of 500.
+  - **RED → GREEN:** route-bypass 12 failed of 44 → 43/43 (one redundant probe removed).
+  - **Other checks:** unit `src/api` 112; auth-throttle 15; account-limits 9; auth-verification 6; session-redis 2; order-guards 13; lint 0; typecheck 0.
+  - **Native review** of the uncommitted correction (owner granted): approved, lineage `review-d043a36d22492171`, acknowledged. Warnings and suggestions → P22–P24.
+  - **Earlier review attempts:** the attempt on the L22/L24 notes was refused twice (`invalid_request` for an undeclared untracked file, then `stale_target_identity`), because the worker was writing in the same checkout. No authority was created. The rerun of the whole range `0ccd798..HEAD` (owner granted) stopped at `lens_context_budget_exceeded` (7,129 lines).
