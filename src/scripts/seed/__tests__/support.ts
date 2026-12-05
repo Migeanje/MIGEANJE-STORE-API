@@ -30,6 +30,7 @@ const ENTITIES = [
   "inventory_level",
   "customer",
   "customer_address",
+  "customer_product",
 ] as const
 
 type Row = { id: string; updated_at?: string | Date | null }

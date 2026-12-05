@@ -111,7 +111,7 @@ Steps 20–23 follow the seed sections of [specs](data-model/specs.md) and [edit
 | 26 | demo | 7 offers, one per backorder variant: 15–20 business days, `priority` 0, active, no cost; each linked to its variant | `BACKORDER` in `helpers.ts` | procurement; `link.create` (`product_variant` ↔ `supplier_offer`) | variant and supplier |
 | 27 | demo | Customer `demo@migeanje.pe` | `demo-account.ts` | `authModuleService.register("emailpass", …)` ([register](https://docs.medusajs.com/resources/references/auth/register)), then [`createCustomerAccountWorkflow`](https://docs.medusajs.com/resources/references/medusa-workflows/createCustomerAccountWorkflow) (`authIdentityId`, `customerData`) | email |
 | 28 | demo | 2 customer addresses | `demo-account.ts` | [`createCustomerAddressesWorkflow`](https://docs.medusajs.com/resources/references/medusa-workflows/createCustomerAddressesWorkflow) | customer and `address_name` |
-| 29 | demo | 2 favorites | `demo-account.ts` | `link.create` (`customer` ↔ `product`, extra column `favorited_at`) | customer and product |
+| 29 | demo | 2 favorites (built) | `demo-account.ts` | `link.create` (`customer` ↔ `product`, extra column `favorited_at`); a pair that is already linked is skipped, because a duplicate create overwrites `favorited_at` | customer and product |
 | 30 | all | Seed check: the Apple line and the counts | — | read-only `query.graph` | — |
 
 ### Shipping zones and options (steps 9, 10, 19)
@@ -253,8 +253,8 @@ Mapped as [ubigeo-shipping](data-model/ubigeo-shipping.md) defines. Every addres
 ### Favorites
 
 - `anker-prime-charger-100w-3-puertos` and `soundcore-liberty-5`, linked after the products and the customer exist ([customer favorites](data-model/customer-favorites.md)).
-- F1 lists favorites newest first. The first gets the later `favorited_at`, one minute apart (proposed).
-- If the customer ↔ product link is not supported, the fallback `customer_favorite` model takes the same two rows.
+- F1 lists favorites newest first. The first gets the later `favorited_at`, one minute apart (proposed). Built: the first slug gets now, the second one minute before. An existing link is never touched, so a re-run keeps both dates.
+- The customer ↔ product link is supported (F3b T3a spike), so the fallback `customer_favorite` model is not needed.
 
 ### Demo orders: not seeded (proposed)
 

@@ -1,6 +1,11 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { MedusaError, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  MedusaError,
+  Modules,
+} from "@medusajs/framework/utils"
 import { REGIME_CONFIG, type Regime } from "../../config/regime"
+import customerProductFavorite from "../../links/customer-product-favorite"
 import { EDITORIAL_MODULE } from "../../modules/editorial"
 import type EditorialModuleService from "../../modules/editorial/service"
 import { SPECS_MODULE } from "../../modules/specs"
@@ -454,6 +459,28 @@ async function demoVerificationCheck(
     : fail(name, `no verified auth_verification row for ${DEMO_ACCOUNT.email}`)
 }
 
+/** The demo customer has exactly the 2 demo favorites, newest first (step 29). */
+async function demoFavoritesCheck(
+  container: MedusaContainer,
+  customerId: string | undefined,
+): Promise<CheckResult> {
+  const name = "Demo favorites"
+  if (!customerId) {
+    return fail(name, `the demo customer ${DEMO_ACCOUNT.email} does not exist`)
+  }
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: customerProductFavorite.entryPoint,
+    fields: ["favorited_at", "product.handle"],
+    filters: { customer_id: customerId },
+    pagination: { order: { favorited_at: "DESC" } },
+  })
+  const handles = (data as unknown as { product?: { handle: string } }[]).map(
+    (row) => row.product?.handle,
+  )
+  return same(name, handles, DEMO_ACCOUNT.favorites)
+}
+
 async function demoChecks(container: MedusaContainer) {
   const results: CheckResult[] = []
   const skus = PRODUCTS.flatMap((product) =>
@@ -497,7 +524,7 @@ async function demoChecks(container: MedusaContainer) {
       "Demo supplier and 7 offers",
       "the procurement module does not exist",
     ),
-    skipped("Demo favorites", "the customer-product link is not defined yet"),
+    await demoFavoritesCheck(container, customers[0]?.id),
   )
   return results
 }

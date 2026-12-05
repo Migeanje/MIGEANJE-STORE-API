@@ -51,7 +51,6 @@ medusaIntegrationTestRunner({
           [
             "Region payment provider pp_culqi_culqi",
             "Demo supplier and 7 offers",
-            "Demo favorites",
             "No supplier offer on an Apple variant",
             "variantAvailability is unavailable with max_quantity 0",
           ].sort(),

@@ -12,6 +12,7 @@ import {
   createCustomerAddressesWorkflow,
   updateInventoryLevelsWorkflow,
 } from "@medusajs/medusa/core-flows"
+import customerProductFavorite from "../../links/customer-product-favorite"
 import { UBIGEO_SHIPPING_MODULE } from "../../modules/ubigeo-shipping"
 import type UbigeoShippingModuleService from "../../modules/ubigeo-shipping/service"
 import { DEMO_ACCOUNT } from "../seed-data/demo"
@@ -31,7 +32,12 @@ export type DemoOptions = {
 }
 
 export type DemoResult = {
-  created: { stockLevels: number; customers: number; addresses: number }
+  created: {
+    stockLevels: number
+    customers: number
+    addresses: number
+    favorites: number
+  }
   /** Plan steps this build cannot run yet, and why. */
   blocked: string[]
 }
@@ -258,16 +264,66 @@ async function ensureAddresses(
 }
 
 /**
- * Demo layer (docs/seed-plan.md, steps 24 and 27–28), with the demo email
+ * Step 29: the demo favorites, found by product handle. `DEMO_ACCOUNT.favorites`
+ * is newest first, so slug i gets `now - i` minutes (docs/seed-plan.md,
+ * "Favorites"). A pair that is already linked is skipped: a duplicate
+ * `link.create` overwrites `favorited_at` (F3b T3a spike), which would move it.
+ */
+async function ensureFavorites(
+  container: MedusaContainer,
+  customerId: string,
+): Promise<number> {
+  const handles = DEMO_ACCOUNT.favorites
+  const products = await graphRows<{ id: string; handle: string }>(
+    container,
+    "product",
+    ["id", "handle"],
+    { handle: handles },
+  )
+  const missing = handles.filter(
+    (handle) => !products.some((product) => product.handle === handle),
+  )
+  if (missing.length) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `The demo favorites need the catalog layer first: run \`seed.ts catalog\` (missing ${missing.join(", ")}).`,
+    )
+  }
+
+  const linked = await graphRows<{ product_id: string }>(
+    container,
+    customerProductFavorite.entryPoint,
+    ["product_id"],
+    { customer_id: customerId },
+  )
+  const linkedIds = new Set(linked.map((row) => row.product_id))
+  const now = Date.now()
+  const link = container.resolve(ContainerRegistrationKeys.LINK)
+
+  let created = 0
+  for (const [index, handle] of handles.entries()) {
+    const product = products.find((candidate) => candidate.handle === handle)
+    if (!product || linkedIds.has(product.id)) {
+      continue
+    }
+    await link.create({
+      [Modules.CUSTOMER]: { customer_id: customerId },
+      [Modules.PRODUCT]: { product_id: product.id },
+      data: { favorited_at: new Date(now - index * 60_000) },
+    })
+    created++
+  }
+  return created
+}
+
+/**
+ * Demo layer (docs/seed-plan.md, steps 24 and 27–29), with the demo email
  * verified. It refuses to run when
  * `NODE_ENV` is `production` and without the demo password variable, before
  * it writes anything.
  *
- * Not built yet, and reported in `blocked`:
- * - steps 25–26 (demo supplier and the 7 offers): the procurement module does
- *   not exist;
- * - step 29 (2 favorites): the customer ↔ product link with `favorited_at` is
- *   not defined in `src/links`.
+ * Not built yet, and reported in `blocked`: steps 25–26 (demo supplier and
+ * the 7 offers), because the procurement module does not exist.
  */
 export async function seedDemo(
   container: MedusaContainer,
@@ -280,16 +336,21 @@ export async function seedDemo(
   const customer = await ensureCustomer(container, password)
   await ensureEmailVerified(container)
   const addresses = await ensureAddresses(container, customer.id)
+  const favorites = await ensureFavorites(container, customer.id)
 
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const blocked = [
     "supplier and offers (steps 25-26): the procurement module does not exist",
-    "favorites (step 29): the customer-product link is not defined in src/links",
   ]
   logger.warn(`Seed demo layer skipped: ${blocked.join("; ")}.`)
 
   return {
-    created: { stockLevels, customers: customer.created ? 1 : 0, addresses },
+    created: {
+      stockLevels,
+      customers: customer.created ? 1 : 0,
+      addresses,
+      favorites,
+    },
     blocked,
   }
 }
