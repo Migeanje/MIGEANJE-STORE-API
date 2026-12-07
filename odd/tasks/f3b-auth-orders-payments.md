@@ -29,8 +29,9 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T2f — Order lookup guard: owner check on `GET /store/orders/:id` and the guest-lookup throttle (needs T2a). Route: delegated, phase 2. Commit `95249c4`.
 - [ ] T3 — S3. Slice `feat/f3b-favorites` (prepared locally on top of `feat/f3b-auth` while PR #13 is open; #604). Units, from the L28 map:
   - [x] T3a — Spike and link: `src/links/customer-product-favorite.ts` (customer↔product, `isList` both sides, extra column `favorited_at`, no cascade). Probes: sorting by `favorited_at`, link removal on product delete, behavior of a duplicate create. Route: delegated (odd-worker, owner L4); B and C depend on its answers. Commit `93612b3`.
-  - [ ] T3b — Favorites workflows and routes: `GET/POST /store/customers/me/favorites` and `DELETE /store/customers/me/favorites/:product_id`. Adding twice is a no-op, the 100 limit answers `favorites_limit`, unknown or unpublished products answer `invalid_product`. Route: delegated, after T3a.
-  - [ ] T3c — Seed step 29 (two demo favorites, idempotent) and `seed-check`. Route: delegated, after T3a.
+  - [x] T3b — Favorites workflows and routes: `GET/POST /store/customers/me/favorites` and `DELETE /store/customers/me/favorites/:product_id`. Adding twice is a no-op, the 100 limit answers `favorites_limit`, unknown or unpublished products answer `invalid_product`. Route: delegated, after T3a. Commit `a4df850`.
+  - [x] T3c — Seed step 29 (two demo favorites, idempotent) and `seed-check`. Route: delegated, after T3a. Commit `50b9d85`.
+  - [x] T3d — Review correction: the owner decision in L30, that the 100 limit counts only published favorites, plus a test with an unpublished favorite; a partial seed re-run keeps the newest-first order; the T3 review's naming and documentation fixes (R2-003 to R2-007); and whatever the independent verifier finds. Route: delegated (odd-worker), after the verifier. Commit `b7d6cda`.
 - [ ] T4 — S4. Slice orders: MG-YYYY-NNNNNN order number and the ADR 0003 status projection. Route: to be decided.
 - [ ] T5 — S5. Slice Culqi provider: `pp_culqi_culqi` on region Perú with test keys, guards M11–M14, M16, M19, M23, webhook log-only (M18), spikes S1–S14 per ADR 0009. Route: to be decided.
 - [ ] T6 — S5. Slice daily payment report (M20, M21) to the Telegram `#pagos` channel. Route: to be decided.
@@ -64,6 +65,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P23 (bypass fix review, R3-001) — The update-path probe does not show that a valid reset token survives the refusal and still works on the canonical path.
 - P24 (bypass fix review, R3-002/R2-002) — The `/store` probes assert only "not 200 and no data". Make them assert who answered, and say in `route-guards.ts` why `/store` keeps the narrower rule (product handles use reserved escapes).
 - P25 (T3a) — Deleting a customer through `deleteCustomersWorkflow` leaves their favorite links behind (no cascade). This is harmless for the routes, which key on the signed-in customer. Decide whether a cleanup subscriber is wanted.
+- P26 (T3 review, R1-001) — The 100 limit is count-then-create with no lock. Concurrent adds near the limit can overshoot by more than one row, in proportion to the concurrency (C6 accepted only a 101 race). The list reads at most 200 rows. Bound it with a Redis reserve, as the auth throttles do, if it ever matters.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -223,3 +225,20 @@ Findings that appear after a slice's single review round (plus one correction) l
     - The count for the 100 limit comes from `metadata.count` with `take: 1`.
   - **RED → GREEN:** module missing → 10/10.
   - **Checks:** lint 0, typecheck 0.
+- L30 (2026-12-04) — T3b and T3c done (odd-workers in parallel).
+  - **T3b** (`a4df850`): `addFavoriteWorkflow` (`createRemoteLinkStep`) and `removeFavoriteWorkflow` (`dismissRemoteLinkStep`).
+    - The list is a Query read: newest first, published products only.
+    - Errors: `invalid_product` 404 and `favorites_limit` NOT_ALLOWED with the contract-map copy.
+    - Response shape, chosen by the writer because the contract map defines none: `{ favorites: [{ product_id, handle, favorited_at }], count }`.
+    - Unit 9; HTTP 12/12, RED with the routes moved aside: 11/12 failing.
+  - **T3c** (`50b9d85`): the demo layer adds the 2 favorites one minute apart and skips pairs that already exist. `seed-check` verifies them, and the `snapshot` helper now covers the link. RED: seed-demo 6/15 failing → 15/15; seed-all 6/6.
+  - **Native review of the whole T3** (`8e456cd..50b9d85`, owner granted): approved, lineage `review-e53756fd769a651b`, acknowledged.
+    - Warnings: unpublished favorites count toward the 100 but are hidden, so a customer can get stuck with a "full" list (R4-002, R2-001, R3-001); a partial seed re-run can reverse the demo order (R4-001, R2-002, R3-002); a test name overstates what it checks (R2-003); concurrent overshoot (R1-001 → P26).
+    - Suggestions: R2-004 to R2-007.
+  - **Owner decision, verbatim choice:** "Contar solo lo visible (Recomendado)". The 100 limit counts only published products, the same set the list shows. Hidden links stay stored and reappear if the product is republished.
+- L31 (2026-12-06) — The session restarted, and the first T3 verifier was lost without a report. The parent ran T3d first so that one verifier covers the final slice.
+  - **T3d done** (odd-worker, commit `b7d6cda`).
+  - **Limit:** it counts only published favorites (owner decision L30). `readFavoriteRows` reads every link in pages of 100, newest first, and is shared by the add step and the list, so the two can never disagree.
+  - **Seed:** `favoritedAtFor` dates a re-added demo favorite relative to the existing ones.
+  - **Review findings:** R2-003, R2-004 and R2-006 fixed. R2-005 now gives the real reason for inline validation.
+  - **RED → GREEN:** favorites 1/13 failing → 13/13; seed-demo 1/16 failing → 16/16. Unit (`src/workflows`, `src/scripts`) 92; favorites-link 10; seed-all 6; lint 0; typecheck 0.
