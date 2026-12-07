@@ -39,10 +39,10 @@ No module service. Three workflows in application code, behind custom routes und
 - `addFavoriteWorkflow({ customer_id, product_id })`:
   1. The product exists and is published; otherwise F1 `invalid_product` (404).
   2. Already a favorite: success, nothing changes. `link.create` on an existing link updates its extra columns ([Link](https://docs.medusajs.com/learn/fundamentals/module-links/link)), which would move it to the top; F1 `addFavorite` keeps it where it is.
-  3. 100 favorites already: F1 `favorites_limit`, `NOT_ALLOWED` with code `favorites_limit`. The storefront shows "Tu lista de favoritos está llena: quita uno para guardar otro."
+  3. 100 favorites already: F1 `favorites_limit`, `NOT_ALLOWED` with code `favorites_limit`. The storefront shows "Tu lista de favoritos está llena: quita uno para guardar otro." The 100 counts only published products, the same set the list shows (owner decision, F3b T3 review, 2026-12-04, "Contar solo lo visible"). Links to unpublished products stay stored, do not count, and reappear in the list and the count if the product is published again.
   4. Otherwise `createRemoteLinkStep` with `favorited_at` now.
 - `removeFavoriteWorkflow({ customer_id, product_id })`: `dismissRemoteLinkStep` (same page). Not a favorite: success, as F1 `removeFavorite`.
-- `listFavorites(customer_id)`: `query.graph` on the link's `entryPoint` ([Add columns to a link](https://docs.medusajs.com/learn/fundamentals/module-links/custom-columns)), filtered by `customer_id`, with `product.*`, newest `favorited_at` first. Products that are no longer published are left out (proposed).
+- `listFavorites(customer_id)`: `query.graph` on the link's `entryPoint` ([Add columns to a link](https://docs.medusajs.com/learn/fundamentals/module-links/custom-columns)), filtered by `customer_id`, with `product.*`, newest `favorited_at` first. Products that are not published are left out of the list.
 
 Two adds at once with 99 favorites can reach 101 (accepted by the owner, decision D10, 2026-11-13; contract map C6). Rejected: a lock per customer, which needs a multi-instance Locking Module provider in production ([Locking Module](https://docs.medusajs.com/resources/infrastructure-modules/locking)).
 
@@ -74,9 +74,8 @@ Pinned by `integration-tests/http/favorites-link.spec.ts` (Medusa 2.22.7, `link.
 | `link.dismiss` | Removes only that customer/product pair; other customers' links to the product stay. A pair can be created again afterwards |
 | Product deleted with `deleteProductsWorkflow` | Its favorite rows disappear from Query. The list needs no skip for deleted products (unpublished products are still returned, so the list filters them) |
 | Customer deleted with `deleteCustomersWorkflow` | The links are not removed: the rows stay, still readable by `customer_id`. Harmless for the routes (always keyed by the signed-in customer), but they are orphans |
-| Counting for the 100 limit | `query.graph` with `pagination: { take: 1, skip: 0 }` returns `metadata.count` for the customer's filter, so one cheap query counts without loading rows |
+| Counting for the 100 limit | `metadata.count` (with `take: 1`) counts every link, including links to unpublished products. The limit counts only published products, so the workflow reads the customer's link rows in pages with `product.status` and counts the published ones |
 
 ## Open items
 
 - Decide whether orphan favorite rows of a deleted customer need cleanup (a subscriber on `customer.deleted` that dismisses them). Not needed for the MVP.
-- The list must leave out unpublished products: the link does not do it.

@@ -320,12 +320,47 @@ medusaIntegrationTestRunner({
 
         expect(second.created.favorites).toBe(1)
         const after = await demoFavorites(container)
-        expect(after.map((favorite) => favorite.handle).sort()).toEqual(
-          before.map((favorite) => favorite.handle).sort(),
+        expect(after.map((favorite) => favorite.handle)).toEqual(
+          before.map((favorite) => favorite.handle),
         )
         expect(after.find((f) => f.handle === before[1].handle)).toEqual(
           before[1],
         )
+      })
+
+      it("keeps the first slug newest when only the second one is missing and the first is old", async () => {
+        const container = getContainer()
+        await seedBase(container)
+        await seedDemo(container, development)
+        const before = await demoFavorites(container)
+        const [customer] = await graphRows<{ id: string }>(
+          container,
+          "customer",
+          ["id"],
+        )
+        const link = container.resolve(ContainerRegistrationKeys.LINK)
+        const pair = (productId: string) => ({
+          [Modules.CUSTOMER]: { customer_id: customer.id },
+          [Modules.PRODUCT]: { product_id: productId },
+        })
+        // The first slug was favorited long ago; the second is gone.
+        await link.dismiss([
+          pair(before[0].product_id),
+          pair(before[1].product_id),
+        ])
+        await link.create({
+          ...pair(before[0].product_id),
+          data: { favorited_at: new Date(Date.now() - 10 * 60_000) },
+        })
+
+        const second = await seedDemo(container, development)
+
+        expect(second.created.favorites).toBe(1)
+        const after = await demoFavorites(container)
+        expect(after.map((favorite) => favorite.handle)).toEqual([
+          "anker-prime-charger-100w-3-puertos",
+          "soundcore-liberty-5",
+        ])
       })
 
       it("reports the favorites in the check, and fails it when one is removed", async () => {

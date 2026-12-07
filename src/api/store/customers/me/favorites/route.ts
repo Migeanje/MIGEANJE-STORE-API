@@ -7,8 +7,9 @@ import { z } from "@medusajs/framework/zod"
 import { addFavoriteWorkflow } from "../../../../../workflows/favorites/add-favorite"
 import { listFavorites } from "../../../../../workflows/favorites/list-favorites"
 
-// The body is validated here, not through `middlewares.ts`: the edit surface of
-// this unit excludes the aggregator. The result is the same 400 `invalid_data`.
+// One route takes a body and the rule is a single field, so it is checked
+// inline and answers 400 `invalid_data` through `MedusaError`, with no
+// middleware entry to keep in step with the route.
 const AddFavoriteBody = z.object({ product_id: z.string().min(1).max(255) })
 
 const listResponse = async (req: AuthenticatedMedusaRequest) => {

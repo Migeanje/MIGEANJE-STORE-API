@@ -12,6 +12,7 @@ import {
 } from "@medusajs/framework/workflows-sdk"
 import { createRemoteLinkStep } from "@medusajs/medusa/core-flows"
 import customerProductFavorite from "../../links/customer-product-favorite"
+import { readFavorites } from "./read-favorites"
 import {
   decideAddFavorite,
   FAVORITES_LIMIT_CODE,
@@ -48,17 +49,15 @@ export const validateAddFavoriteStep = createStep(
         product_id: input.product_id,
       },
     })
-    const { metadata } = await query.graph({
-      entity: customerProductFavorite.entryPoint,
-      fields: ["product_id"],
-      filters: { customer_id: input.customer_id },
-      pagination: { take: 1, skip: 0 },
-    })
+    // The limit counts only what the list shows: links to unpublished products
+    // stay stored but do not count (owner decision, F3b T3 review). A race of
+    // two adds at 99 can reach 101 (accepted, contract map C6, decision D10).
+    const visible = await readFavorites(container, input.customer_id)
 
     const decision = decideAddFavorite({
       published,
       alreadyFavorite: existing.length > 0,
-      count: metadata?.count ?? 0,
+      count: visible.length,
     })
 
     if (decision === "invalid_product") {

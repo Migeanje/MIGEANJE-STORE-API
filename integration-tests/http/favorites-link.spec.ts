@@ -94,7 +94,7 @@ const T3 = "2026-01-01T10:02:00.000Z"
 medusaIntegrationTestRunner({
   testSuite: ({ getContainer }) => {
     describe("customer <-> product favorites link (spike)", () => {
-      it("is a many-to-many link with a favorited_at column and no cascade", () => {
+      it("exposes the customer_product entry point", () => {
         expect(customerProductFavorite.entryPoint).toEqual("customer_product")
       })
 

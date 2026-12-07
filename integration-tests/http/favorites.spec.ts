@@ -294,6 +294,50 @@ medusaIntegrationTestRunner({
       expect((await add(customer, products[100].id)).data.count).toEqual(100)
     })
 
+    it("counts only published favorites toward the limit", async () => {
+      const customer = await signUp()
+      const products = await createProducts(
+        Array.from({ length: 103 }, (_, index) => `hidden-${index}`),
+      )
+      const link = getContainer().resolve("link")
+      await link.create(
+        products.slice(0, 100).map((product, index) => ({
+          [Modules.CUSTOMER]: { customer_id: customer.id },
+          [Modules.PRODUCT]: { product_id: product.id },
+          data: {
+            favorited_at: new Date(
+              Date.UTC(2026, 0, 1, 0, index),
+            ).toISOString(),
+          },
+        })),
+      )
+      // 100 links, 3 of them to products that are now hidden.
+      const productModule = getContainer().resolve(Modules.PRODUCT)
+      for (const product of products.slice(0, 3)) {
+        await productModule.updateProducts(product.id, { status: "draft" })
+      }
+      expect((await list(customer)).count).toEqual(97)
+
+      // Room for 3 more visible favorites, although 100 links are stored.
+      const added = await add(customer, products[100].id)
+      expect(added.status).toEqual(200)
+      expect(added.data.count).toEqual(98)
+
+      // Republishing a hidden product brings its favorite back.
+      await productModule.updateProducts(products[0].id, {
+        status: "published",
+      })
+      expect((await list(customer)).count).toEqual(99)
+
+      // 100 visible favorites (101 stored links with 2 hidden): the next one is
+      // refused.
+      expect((await add(customer, products[101].id)).data.count).toEqual(100)
+      const refused = await reject(add(customer, products[102].id))
+      expect(refused.status).toEqual(400)
+      expect(refused.data.code).toEqual("favorites_limit")
+      expect((await list(customer)).count).toEqual(100)
+    })
+
     it("never shows or removes another customer's favorites", async () => {
       const ana = await signUp()
       const beto = await signUp()

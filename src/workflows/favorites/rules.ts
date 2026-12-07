@@ -19,7 +19,11 @@ export type AddFavoriteFacts = {
   /** The product exists and its status is `published`. */
   published: boolean
   alreadyFavorite: boolean
-  /** The customer's current number of favorite links. */
+  /**
+   * The customer's visible favorites: links to published products only, the
+   * set the list shows. Links to unpublished products stay stored and do not
+   * count toward the limit.
+   */
   count: number
 }
 
