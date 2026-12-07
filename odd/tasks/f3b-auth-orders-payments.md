@@ -27,7 +27,11 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T2b — Auth throttles M4/M5/M7 on `/auth/customer/emailpass*`, the verification-request ownership guard, reset clears counters and revokes sessions (needs T2a). Route: delegated, phase 2. Commit `a9a096b`.
   - [x] T2e — Demo customer seeded verified (S3 part moved here, L17): `ensureEmailVerified` in the demo layer (request + confirm through the auth module service, idempotent, no email: the event is emitted only by the core-flows workflow), `seed-check` reports it, shared `verifyCustomerEmail` test helper. Route: delegated (seam unit). Commit `3329166`.
   - [x] T2f — Order lookup guard: owner check on `GET /store/orders/:id` and the guest-lookup throttle (needs T2a). Route: delegated, phase 2. Commit `95249c4`.
-- [ ] T3 — S3. Slice customers: customer↔product favorites link, seed step 29, the 100-favorites limit (M9). The demo customer's verified email was done in T2e (L18). Route: to be decided.
+- [x] T3 — S3. Slice `feat/f3b-favorites` (prepared locally on top of `feat/f3b-auth` while PR #13 is open; #604). Units, from the L28 map:
+  - [x] T3a — Spike and link: `src/links/customer-product-favorite.ts` (customer↔product, `isList` both sides, extra column `favorited_at`, no cascade). Probes: sorting by `favorited_at`, link removal on product delete, behavior of a duplicate create. Route: delegated (odd-worker, owner L4); B and C depend on its answers. Commit `93612b3`.
+  - [x] T3b — Favorites workflows and routes: `GET/POST /store/customers/me/favorites` and `DELETE /store/customers/me/favorites/:product_id`. Adding twice is a no-op, the 100 limit answers `favorites_limit`, unknown or unpublished products answer `invalid_product`. Route: delegated, after T3a. Commit `a4df850`.
+  - [x] T3c — Seed step 29 (two demo favorites, idempotent) and `seed-check`. Route: delegated, after T3a. Commit `50b9d85`.
+  - [x] T3d — Review correction: the owner decision in L30, that the 100 limit counts only published favorites, plus a test with an unpublished favorite; a partial seed re-run keeps the newest-first order; the T3 review's naming and documentation fixes (R2-003 to R2-007); and whatever the independent verifier finds. Route: delegated (odd-worker), after the verifier. Commit `b7d6cda`.
 - [ ] T4 — S4. Slice orders: MG-YYYY-NNNNNN order number and the ADR 0003 status projection. Route: to be decided.
 - [ ] T5 — S5. Slice Culqi provider: `pp_culqi_culqi` on region Perú with test keys, guards M11–M14, M16, M19, M23, webhook log-only (M18), spikes S1–S14 per ADR 0009. Route: to be decided.
 - [ ] T6 — S5. Slice daily payment report (M20, M21) to the Telegram `#pagos` channel. Route: to be decided.
@@ -60,6 +64,12 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P22 (bypass fix review, R2-001/R3-003) — The shared refusal assertion in `route-bypass.spec.ts` accepts either guard message. Pick the expected message by path prefix.
 - P23 (bypass fix review, R3-001) — The update-path probe does not show that a valid reset token survives the refusal and still works on the canonical path.
 - P24 (bypass fix review, R3-002/R2-002) — The `/store` probes assert only "not 200 and no data". Make them assert who answered, and say in `route-guards.ts` why `/store` keeps the narrower rule (product handles use reserved escapes).
+- P25 (T3a) — Deleting a customer through `deleteCustomersWorkflow` leaves their favorite links behind (no cascade). This is harmless for the routes, which key on the signed-in customer. Decide whether a cleanup subscriber is wanted.
+- P26 (T3 review, R1-001) — The 100 limit is count-then-create with no lock. Concurrent adds near the limit can overshoot by more than one row, in proportion to the concurrency (C6 accepted only a 101 race). The list reads at most 200 rows. Bound it with a Redis reserve, as the auth throttles do, if it ever matters. T3 verifier evidence: 45 concurrent adds starting from 95 links ended at 140, so the overshoot is bounded only by the customer's own concurrency.
+- P27 (T3d review, R2-002/R3-001) — `readFavoriteRows` pages with an offset ordered only by `favorited_at`. Rows with an identical timestamp can repeat or be skipped across pages, so the count and the list could disagree. One-line fix: add `id` as a tiebreaker in the order.
+- P28 (T3 verifier, A2) — `DELETE /store/customers/me/favorites/%00` answers 500. It leaks nothing. The `/store` route guard could refuse control characters with 400.
+- P29 (T3 verifier A3, T3d review R1-001/R3-002) — Every add and list reads all of a customer's links, hidden ones included, so the cost grows with hidden links (73 ms to add with 300). Unlikely to matter at the expected scale.
+- P30 (T3d review, R2-001/R2-003/R2-004) — Naming: separate `PAGE_SIZE` from `MAX_FAVORITES`; `listFavorites` is a pass-through; give the seed's one-minute spacing a constant and document the midpoint fallback.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -199,3 +209,46 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Earlier review attempts:** the attempt on the L22/L24 notes was refused twice (`invalid_request` for an undeclared untracked file, then `stale_target_identity`), because the worker was writing in the same checkout. No authority was created. The rerun of the whole range `0ccd798..HEAD` (owner granted) stopped at `lens_context_budget_exceeded` (7,129 lines).
 - L26 (2026-12-04) — Final bounded recheck (odd-verify) on the allow-list correction: blocker closed. Every earlier spelling and these new ones answer 400 from the guard or 404 from Express, and none reaches core: absolute-form request targets, backslashes, `..`/`.` segments, `%20`/`%2e`/`;` suffixes, and `X-Original-URL`/`X-Rewrite-URL`/`X-Forwarded-*` headers (no effect). Canonical paths, fragments and query strings still reach our checks. Gates: lint 0, typecheck 0, unit 450, HTTP 14 suites / 153. No regression; odd `/auth` spellings now get 400 instead of 404/401/500.
 - L27 (2026-12-04) — The owner squash-merged PR #12 (`a90eb5a`). Its tree equals the T1 tip `31dc55c`, so the 13 T2 commits were reparented onto `origin/main` with `git commit-tree` and the same trees. The tip tree is identical, and the working tree was never touched while the verifier ran. The review worktrees were removed. Native review of the full T2 range (`a90eb5a..HEAD`, 7,148 lines; also tried at 6,687 and 7,129) always stops at `lens_context_budget_exceeded`. The slice was reviewed in parts instead: G1–G6 plus the two bypass corrections. T2 is done; the PR is next.
+- L28 (2026-12-04) — T2 PR #13 opened (CI pending). T3 map (odd-explorer):
+  - **Link:** defined with `defineLink` and `database.extraColumns.favorited_at` (`created_at` would collide with the link table's own column).
+  - **Duplicates:** `link.create` on an existing pair updates the extra columns, so the workflow must check before creating.
+  - **Steps:** `createRemoteLinkStep` and `dismissRemoteLinkStep` exist in core-flows 2.22.7.
+  - **Product deletion:** `deleteProductsWorkflow` runs `removeRemoteLinkStep` for the product module. Unverified for this link.
+  - **Sorting:** whether Query can sort by an extra column is unverified (spike); the fallback is to sort the at most 100 rows in the workflow.
+  - **Contract map:** routes on lines 232–233, error codes on lines 46–47 (`favorites_limit` NOT_ALLOWED; `invalid_product` 404).
+  - **Seed:** step 29 adds `anker-prime-charger-100w-3-puertos` (newest) and `soundcore-liberty-5`, one minute apart. The `blocked` text in `demo.ts`, the skipped check in `check.ts` and the seed-demo and seed-all specs change with it.
+  - **Branch:** `feat/f3b-favorites` from `feat/f3b-auth`.
+- L29 (2026-12-04) — The owner squash-merged PR #13 (`8e456cd`, tree equal to the T2 tip). `feat/f3b-favorites` was reparented onto it with `git commit-tree`, without touching files.
+  - **T3a done** (odd-worker, commit `93612b3`). Entry point `customer_product`, table `customer_customer_product_product`, created by link sync with no migration file.
+  - **Spike answers:**
+    - Query orders by `favorited_at` DESC through `pagination.order`.
+    - A duplicate `link.create` overwrites `favorited_at`, so the workflow must check before creating.
+    - `dismiss` removes only that pair.
+    - `deleteProductsWorkflow` removes the product's rows. Unpublished products are still returned, so the list must filter them.
+    - `deleteCustomersWorkflow` keeps the rows (P25).
+    - The count for the 100 limit comes from `metadata.count` with `take: 1`.
+  - **RED → GREEN:** module missing → 10/10.
+  - **Checks:** lint 0, typecheck 0.
+- L30 (2026-12-04) — T3b and T3c done (odd-workers in parallel).
+  - **T3b** (`a4df850`): `addFavoriteWorkflow` (`createRemoteLinkStep`) and `removeFavoriteWorkflow` (`dismissRemoteLinkStep`).
+    - The list is a Query read: newest first, published products only.
+    - Errors: `invalid_product` 404 and `favorites_limit` NOT_ALLOWED with the contract-map copy.
+    - Response shape, chosen by the writer because the contract map defines none: `{ favorites: [{ product_id, handle, favorited_at }], count }`.
+    - Unit 9; HTTP 12/12, RED with the routes moved aside: 11/12 failing.
+  - **T3c** (`50b9d85`): the demo layer adds the 2 favorites one minute apart and skips pairs that already exist. `seed-check` verifies them, and the `snapshot` helper now covers the link. RED: seed-demo 6/15 failing → 15/15; seed-all 6/6.
+  - **Native review of the whole T3** (`8e456cd..50b9d85`, owner granted): approved, lineage `review-e53756fd769a651b`, acknowledged.
+    - Warnings: unpublished favorites count toward the 100 but are hidden, so a customer can get stuck with a "full" list (R4-002, R2-001, R3-001); a partial seed re-run can reverse the demo order (R4-001, R2-002, R3-002); a test name overstates what it checks (R2-003); concurrent overshoot (R1-001 → P26).
+    - Suggestions: R2-004 to R2-007.
+  - **Owner decision, verbatim choice:** "Contar solo lo visible (Recomendado)". The 100 limit counts only published products, the same set the list shows. Hidden links stay stored and reappear if the product is republished.
+- L31 (2026-12-06) — The session restarted, and the first T3 verifier was lost without a report. The parent ran T3d first so that one verifier covers the final slice.
+  - **T3d done** (odd-worker, commit `b7d6cda`).
+  - **Limit:** it counts only published favorites (owner decision L30). `readFavoriteRows` reads every link in pages of 100, newest first, and is shared by the add step and the list, so the two can never disagree.
+  - **Seed:** `favoritedAtFor` dates a re-added demo favorite relative to the existing ones.
+  - **Review findings:** R2-003, R2-004 and R2-006 fixed. R2-005 now gives the real reason for inline validation.
+  - **RED → GREEN:** favorites 1/13 failing → 13/13; seed-demo 1/16 failing → 16/16. Unit (`src/workflows`, `src/scripts`) 92; favorites-link 10; seed-all 6; lint 0; typecheck 0.
+- L32 (2026-12-06) — Final T3 verifier (odd-verify) on `23d6f85`: S3 passes, no blockers.
+  - **Gates:** lint 0; typecheck 0; unit 463; module 138; HTTP 16 suites / 181.
+  - **Security:** cross-customer isolation holds for odd spellings of the id in the path and an injected `customer_id`. Actorless and registration-only tokens get 401. Body validation answers 400 for every malformed `product_id`.
+  - **Advisories:** concurrent overshoot (P26, 95 links → 140); a NUL byte answers 500 (P28); a linear read cost (P29).
+  - **Native review of T3d** (`50b9d85..23d6f85`, owner granted as a second round): approved, lineage `review-2467aa4f59699b5d`, acknowledged. Its findings go to P27 (the paging tiebreaker) and P30 (naming).
+  - **Status:** T3 is done; the PR is next.

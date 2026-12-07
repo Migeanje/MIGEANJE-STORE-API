@@ -12,6 +12,7 @@ import {
   createCustomerAddressesWorkflow,
   updateInventoryLevelsWorkflow,
 } from "@medusajs/medusa/core-flows"
+import customerProductFavorite from "../../links/customer-product-favorite"
 import { UBIGEO_SHIPPING_MODULE } from "../../modules/ubigeo-shipping"
 import type UbigeoShippingModuleService from "../../modules/ubigeo-shipping/service"
 import { DEMO_ACCOUNT } from "../seed-data/demo"
@@ -31,7 +32,12 @@ export type DemoOptions = {
 }
 
 export type DemoResult = {
-  created: { stockLevels: number; customers: number; addresses: number }
+  created: {
+    stockLevels: number
+    customers: number
+    addresses: number
+    favorites: number
+  }
   /** Plan steps this build cannot run yet, and why. */
   blocked: string[]
 }
@@ -258,16 +264,117 @@ async function ensureAddresses(
 }
 
 /**
- * Demo layer (docs/seed-plan.md, steps 24 and 27–28), with the demo email
+ * Step 29: the demo favorites, found by product handle. `DEMO_ACCOUNT.favorites`
+ * is newest first, so slug i gets `now - i` minutes (docs/seed-plan.md,
+ * "Favorites"). A pair that is already linked is skipped: a duplicate
+ * `link.create` overwrites `favorited_at` (F3b T3a spike), which would move it.
+ */
+async function ensureFavorites(
+  container: MedusaContainer,
+  customerId: string,
+): Promise<number> {
+  const handles = DEMO_ACCOUNT.favorites
+  const products = await graphRows<{ id: string; handle: string }>(
+    container,
+    "product",
+    ["id", "handle"],
+    { handle: handles },
+  )
+  const missing = handles.filter(
+    (handle) => !products.some((product) => product.handle === handle),
+  )
+  if (missing.length) {
+    throw new MedusaError(
+      MedusaError.Types.NOT_FOUND,
+      `The demo favorites need the catalog layer first: run \`seed.ts catalog\` (missing ${missing.join(", ")}).`,
+    )
+  }
+
+  const linked = await graphRows<{
+    product_id: string
+    favorited_at: string | Date
+  }>(
+    container,
+    customerProductFavorite.entryPoint,
+    ["product_id", "favorited_at"],
+    { customer_id: customerId },
+  )
+  const linkedAt = new Map(
+    linked.map((row) => [row.product_id, new Date(row.favorited_at).getTime()]),
+  )
+  // The date of each slug (by index) that already has a link.
+  const dates = new Map<number, number>()
+  for (const [index, handle] of handles.entries()) {
+    const product = products.find((candidate) => candidate.handle === handle)
+    const at = product && linkedAt.get(product.id)
+    if (at !== undefined) {
+      dates.set(index, at)
+    }
+  }
+  const now = Date.now()
+  const link = container.resolve(ContainerRegistrationKeys.LINK)
+
+  let created = 0
+  for (const [index, handle] of handles.entries()) {
+    const product = products.find((candidate) => candidate.handle === handle)
+    if (!product || dates.has(index)) {
+      continue
+    }
+    const at = favoritedAtFor(index, dates, now)
+    await link.create({
+      [Modules.CUSTOMER]: { customer_id: customerId },
+      [Modules.PRODUCT]: { product_id: product.id },
+      data: { favorited_at: new Date(at) },
+    })
+    dates.set(index, at)
+    created++
+  }
+  return created
+}
+
+/**
+ * The date for slug `index` (0 = newest), given the dates of the slugs that
+ * are already linked. A fresh seed gives `now - index` minutes. After a
+ * partial run, the date is moved so that it stays older than every lower
+ * index and newer than every higher index, so the documented order always
+ * holds: a link re-added later than a minute after the others would
+ * otherwise get a newer date than a slug that must come after it.
+ */
+export function favoritedAtFor(
+  index: number,
+  dates: ReadonlyMap<number, number>,
+  now: number,
+): number {
+  const newer = [...dates]
+    .filter(([other]) => other < index)
+    .map(([, at]) => at)
+  const older = [...dates]
+    .filter(([other]) => other > index)
+    .map(([, at]) => at)
+  const upper = newer.length ? Math.min(...newer) : undefined
+  const lower = older.length ? Math.max(...older) : undefined
+
+  let at = now - index * 60_000
+  if (upper !== undefined && at >= upper) {
+    at = upper - 60_000
+  }
+  if (lower !== undefined && at <= lower) {
+    at = lower + 60_000
+    if (upper !== undefined && at >= upper) {
+      at = Math.floor((lower + upper) / 2)
+    }
+  }
+  return at
+}
+
+/**
+ * Demo layer (docs/seed-plan.md, steps 24 and 27–29), with the demo email
  * verified. It refuses to run when
  * `NODE_ENV` is `production` and without the demo password variable, before
  * it writes anything.
  *
- * Not built yet, and reported in `blocked`:
- * - steps 25–26 (demo supplier and the 7 offers): the procurement module does
- *   not exist;
- * - step 29 (2 favorites): the customer ↔ product link with `favorited_at` is
- *   not defined in `src/links`.
+ * Not built yet, and reported in `blocked`: steps 25–26 (demo supplier and
+ * the 7 offers), because the procurement module does not exist.
  */
 export async function seedDemo(
   container: MedusaContainer,
@@ -280,16 +387,21 @@ export async function seedDemo(
   const customer = await ensureCustomer(container, password)
   await ensureEmailVerified(container)
   const addresses = await ensureAddresses(container, customer.id)
+  const favorites = await ensureFavorites(container, customer.id)
 
   const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const blocked = [
     "supplier and offers (steps 25-26): the procurement module does not exist",
-    "favorites (step 29): the customer-product link is not defined in src/links",
   ]
   logger.warn(`Seed demo layer skipped: ${blocked.join("; ")}.`)
 
   return {
-    created: { stockLevels, customers: customer.created ? 1 : 0, addresses },
+    created: {
+      stockLevels,
+      customers: customer.created ? 1 : 0,
+      addresses,
+      favorites,
+    },
     blocked,
   }
 }

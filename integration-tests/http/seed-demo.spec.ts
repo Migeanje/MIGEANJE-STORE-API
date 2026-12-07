@@ -1,6 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
-import { Modules } from "@medusajs/framework/utils"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import customerProductFavorite from "../../src/links/customer-product-favorite"
 import { snapshot } from "../../src/scripts/seed/__tests__/support"
 import { seedCatalog } from "../../src/scripts/seed/catalog"
 import { runCounts } from "../../src/scripts/seed/check"
@@ -35,6 +36,34 @@ const stockBySku = async (container: MedusaContainer) => {
       item.location_levels.map((level) => Number(level.stocked_quantity)),
     ]),
   )
+}
+
+type FavoriteRow = {
+  product_id: string
+  favorited_at: string | Date
+  product: { handle: string }
+}
+
+/** The demo customer's favorites, newest first, as the favorites list reads them. */
+const demoFavorites = async (container: MedusaContainer) => {
+  const [customer] = await graphRows<{ id: string }>(
+    container,
+    "customer",
+    ["id"],
+    { email: "demo@migeanje.pe" },
+  )
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: customerProductFavorite.entryPoint,
+    fields: ["product_id", "favorited_at", "product.handle"],
+    filters: { customer_id: customer.id },
+    pagination: { order: { favorited_at: "DESC" } },
+  })
+  return (data as unknown as FavoriteRow[]).map((row) => ({
+    product_id: row.product_id,
+    handle: row.product.handle,
+    favorited_at: new Date(row.favorited_at).toISOString(),
+  }))
 }
 
 const seedBase = async (container: MedusaContainer) => {
@@ -242,16 +271,131 @@ medusaIntegrationTestRunner({
         expect(byName.Oficina.address_2 || null).toBeNull()
       })
 
-      it("reports what it cannot build: supplier offers and favorites", async () => {
+      it("links the 2 favorites one minute apart, the first slug newest", async () => {
         const container = getContainer()
         await seedBase(container)
 
         const result = await seedDemo(container, development)
 
-        expect(result.blocked).toEqual([
-          expect.stringContaining("procurement"),
-          expect.stringContaining("customer-product link"),
+        const favorites = await demoFavorites(container)
+        expect(favorites.map((favorite) => favorite.handle)).toEqual([
+          "anker-prime-charger-100w-3-puertos",
+          "soundcore-liberty-5",
         ])
+        expect(
+          new Date(favorites[0].favorited_at).getTime() -
+            new Date(favorites[1].favorited_at).getTime(),
+        ).toBe(60_000)
+        expect(result.created.favorites).toBe(2)
+      })
+
+      it("leaves existing favorites untouched on a second run", async () => {
+        const container = getContainer()
+        await seedBase(container)
+        await seedDemo(container, development)
+        const before = await demoFavorites(container)
+
+        const second = await seedDemo(container, development)
+
+        expect(second.created.favorites).toBe(0)
+        expect(await demoFavorites(container)).toEqual(before)
+      })
+
+      it("adds only the favorite that is missing and keeps the other one's date", async () => {
+        const container = getContainer()
+        await seedBase(container)
+        await seedDemo(container, development)
+        const before = await demoFavorites(container)
+        const link = container.resolve(ContainerRegistrationKeys.LINK)
+        await link.dismiss({
+          [Modules.CUSTOMER]: {
+            customer_id: (
+              await graphRows<{ id: string }>(container, "customer", ["id"])
+            )[0].id,
+          },
+          [Modules.PRODUCT]: { product_id: before[0].product_id },
+        })
+
+        const second = await seedDemo(container, development)
+
+        expect(second.created.favorites).toBe(1)
+        const after = await demoFavorites(container)
+        expect(after.map((favorite) => favorite.handle)).toEqual(
+          before.map((favorite) => favorite.handle),
+        )
+        expect(after.find((f) => f.handle === before[1].handle)).toEqual(
+          before[1],
+        )
+      })
+
+      it("keeps the first slug newest when only the second one is missing and the first is old", async () => {
+        const container = getContainer()
+        await seedBase(container)
+        await seedDemo(container, development)
+        const before = await demoFavorites(container)
+        const [customer] = await graphRows<{ id: string }>(
+          container,
+          "customer",
+          ["id"],
+        )
+        const link = container.resolve(ContainerRegistrationKeys.LINK)
+        const pair = (productId: string) => ({
+          [Modules.CUSTOMER]: { customer_id: customer.id },
+          [Modules.PRODUCT]: { product_id: productId },
+        })
+        // The first slug was favorited long ago; the second is gone.
+        await link.dismiss([
+          pair(before[0].product_id),
+          pair(before[1].product_id),
+        ])
+        await link.create({
+          ...pair(before[0].product_id),
+          data: { favorited_at: new Date(Date.now() - 10 * 60_000) },
+        })
+
+        const second = await seedDemo(container, development)
+
+        expect(second.created.favorites).toBe(1)
+        const after = await demoFavorites(container)
+        expect(after.map((favorite) => favorite.handle)).toEqual([
+          "anker-prime-charger-100w-3-puertos",
+          "soundcore-liberty-5",
+        ])
+      })
+
+      it("reports the favorites in the check, and fails it when one is removed", async () => {
+        const container = getContainer()
+        await seedBase(container)
+        await seedDemo(container, development)
+        const status = async () =>
+          (await runCounts(container, ["demo"])).find(
+            (result) => result.name === "Demo favorites",
+          )?.status
+
+        expect(await status()).toBe("pass")
+
+        const favorites = await demoFavorites(container)
+        const [customer] = await graphRows<{ id: string }>(
+          container,
+          "customer",
+          ["id"],
+        )
+        const link = container.resolve(ContainerRegistrationKeys.LINK)
+        await link.dismiss({
+          [Modules.CUSTOMER]: { customer_id: customer.id },
+          [Modules.PRODUCT]: { product_id: favorites[1].product_id },
+        })
+
+        expect(await status()).toBe("fail")
+      })
+
+      it("reports what it cannot build: only the supplier and the offers", async () => {
+        const container = getContainer()
+        await seedBase(container)
+
+        const result = await seedDemo(container, development)
+
+        expect(result.blocked).toEqual([expect.stringContaining("procurement")])
       })
 
       it("creates and changes nothing on a second run", async () => {
@@ -266,6 +410,7 @@ medusaIntegrationTestRunner({
           stockLevels: 0,
           customers: 0,
           addresses: 0,
+          favorites: 0,
         })
         expect(await snapshot(container)).toEqual(before)
       })
