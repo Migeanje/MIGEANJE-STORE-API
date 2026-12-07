@@ -35,7 +35,7 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
 - [ ] T4 — S4. Slice `feat/f3b-orders` (prepared locally on top of `feat/f3b-favorites` while PR #14 is open; #604). The MG-YYYY-NNNNNN number already exists (`src/lib/order-number.ts`, T2f). Units, from the L33 map:
   - [x] T4a — Pure ADR 0003 projection in `src/lib/order-status.ts`: status, timeline and refunds. A procurement-items seam stays empty until F3c. Route: delegated (odd-worker). Commit `33f755e`.
   - [x] T4b — Loader and tracking: Query fields, core-flows `getLastPaymentStatus` and `getLastFulfillmentStatus`, then T4a. Extends `POST /store/order-tracking` with `status`, `timeline` and `refunds`. Route: delegated, after T4a. Commit `d6ac085`.
-  - [ ] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder.
+  - [x] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder. Commit `c56cf68`.
 - [ ] T5 — S5. Slice Culqi provider: `pp_culqi_culqi` on region Perú with test keys, guards M11–M14, M16, M19, M23, webhook log-only (M18), spikes S1–S14 per ADR 0009. Route: to be decided.
 - [ ] T6 — S5. Slice daily payment report (M20, M21) to the Telegram `#pagos` channel. Route: to be decided.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
@@ -285,3 +285,10 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Test driver:** `integration-tests/support/orders.ts` places, pays (`pp_system_default`), refunds, fulfills, ships, delivers and cancels real orders.
   - **RED → GREEN:** unit 11 missing → green; HTTP `order-status.spec.ts` 8/8 failing on the old code (`Expected "pagado", Received undefined`) → 8/8.
   - **Checks:** order-guards 13; unit `src/lib src/workflows` 139; lint 0; typecheck 0.
+- L36 (2026-12-06) — T4c done (odd-worker, commit `c56cf68`).
+  - **Confirmation:** `GET /store/order-confirmations/:order_id` reads `req.cookies.mg_order` (cookie-parser is mounted by Medusa), which must equal `<number>.<id>` (sha256 + `timingSafeEqual`). It answers within one hour of `created_at`. Every failure is the same 404.
+  - **Account orders:** `GET /store/customers/me/orders` uses `$or: [customer_id, email $ilike]` with `%`, `_` and `\` escaped. It filters `is_draft_order: false` and orders newest first.
+  - **Response shapes:** each summary is `{ id, number, created_at, status, total, currency_code, item_count }`. Pagination: `limit` (default 20, max 50) and `offset`; the contract map defines none, so these were chosen here.
+  - **Routes:** both are registered through `src/api/middleware-routes/order-views.ts`, with an explicit `authenticate` as defense in depth.
+  - **RED → GREEN:** unit modules missing → green; HTTP with the routes removed 9/10 failing → 10/10.
+  - **Checks:** unit `src/lib src/api` 268; order-status 8; order-guards 13; route-bypass 43; lint 0; typecheck 0.
