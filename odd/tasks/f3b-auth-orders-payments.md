@@ -32,7 +32,10 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T3b — Favorites workflows and routes: `GET/POST /store/customers/me/favorites` and `DELETE /store/customers/me/favorites/:product_id`. Adding twice is a no-op, the 100 limit answers `favorites_limit`, unknown or unpublished products answer `invalid_product`. Route: delegated, after T3a. Commit `a4df850`.
   - [x] T3c — Seed step 29 (two demo favorites, idempotent) and `seed-check`. Route: delegated, after T3a. Commit `50b9d85`.
   - [x] T3d — Review correction: the owner decision in L30, that the 100 limit counts only published favorites, plus a test with an unpublished favorite; a partial seed re-run keeps the newest-first order; the T3 review's naming and documentation fixes (R2-003 to R2-007); and whatever the independent verifier finds. Route: delegated (odd-worker), after the verifier. Commit `b7d6cda`.
-- [ ] T4 — S4. Slice orders: MG-YYYY-NNNNNN order number and the ADR 0003 status projection. Route: to be decided.
+- [ ] T4 — S4. Slice `feat/f3b-orders` (prepared locally on top of `feat/f3b-favorites` while PR #14 is open; #604). The MG-YYYY-NNNNNN number already exists (`src/lib/order-number.ts`, T2f). Units, from the L33 map:
+  - [ ] T4a — Pure ADR 0003 projection in `src/lib/order-status.ts`: status, timeline and refunds. A procurement-items seam stays empty until F3c. Route: delegated (odd-worker).
+  - [ ] T4b — Loader and tracking: Query fields, core-flows `getLastPaymentStatus` and `getLastFulfillmentStatus`, then T4a. Extends `POST /store/order-tracking` with `status`, `timeline` and `refunds`. Route: delegated, after T4a.
+  - [ ] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder.
 - [ ] T5 — S5. Slice Culqi provider: `pp_culqi_culqi` on region Perú with test keys, guards M11–M14, M16, M19, M23, webhook log-only (M18), spikes S1–S14 per ADR 0009. Route: to be decided.
 - [ ] T6 — S5. Slice daily payment report (M20, M21) to the Telegram `#pagos` channel. Route: to be decided.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
@@ -252,3 +255,15 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Advisories:** concurrent overshoot (P26, 95 links → 140); a NUL byte answers 500 (P28); a linear read cost (P29).
   - **Native review of T3d** (`50b9d85..23d6f85`, owner granted as a second round): approved, lineage `review-2467aa4f59699b5d`, acknowledged. Its findings go to P27 (the paging tiebreaker) and P30 (naming).
   - **Status:** T3 is done; the PR is next.
+- L33 (2026-12-06) — T3 PR #14 opened. T4 map (odd-explorer).
+  - **Computed statuses:** `payment_status` and `fulfillment_status` are not stored columns. Core-flows computes them with `getLastPaymentStatus` and `getLastFulfillmentStatus`, both exported, and our routes must call them.
+  - **Payment status:** "captured" means `captured_amount > 0`; "refunded" compares `amount − refunded_amount`.
+  - **Fulfillment status:** a partial delivery gives `partially_delivered`, which maps to `en_camino`. Delivery needs `items.detail.*` for the fulfilled quantities.
+  - **Refunds:** read from `payment_collections.payments.refunds`; status `pending | succeeded | failed`.
+  - **Procurement (F3c):** the module does not exist yet, so the projection takes `procurementItems` as an input that is empty until F3c. `en_importacion` is covered by unit tests only.
+  - **Test orders:** seeded through core-flows with `pp_system_default`.
+  - **Defaults chosen by the parent** (assumptions, recorded instead of asking):
+    - the delivery estimate and the comprobante stay out of T4;
+    - the admin `MG-` widget is deferred;
+    - the account summary carries number, `created_at`, status, total, currency and item count;
+    - refunds list every refund except `failed`, but only `succeeded` ones affect the status. To revisit in T5.
