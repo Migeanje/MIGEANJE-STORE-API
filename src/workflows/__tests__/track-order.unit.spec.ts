@@ -4,6 +4,9 @@ const order = {
   id: "order_1",
   display_id: 412,
   created_at: "2026-12-31T23:30:00-05:00",
+  status: "pending",
+  canceled_at: null,
+  is_draft_order: false,
   email: "Ana@Example.com",
   currency_code: "pen",
   total: 150,
@@ -36,6 +39,14 @@ describe("toTrackedOrder (ADR 0002, decision 4)", () => {
       number: "MG-2026-000412",
       created_at: "2026-12-31T23:30:00-05:00",
       currency_code: "pen",
+      status: "pagado",
+      timeline: [
+        { status: "pagado", at: "2027-01-01T04:30:00.000Z" },
+        { status: "preparando", at: null },
+        { status: "en_camino", at: null },
+        { status: "entregado", at: null },
+      ],
+      refunds: [],
       items: [
         {
           id: "item_1",
@@ -78,6 +89,10 @@ describe("toTrackedOrder (ADR 0002, decision 4)", () => {
     expect(
       toTrackedOrder(order, { ...match, email: "other@example.com" }),
     ).toBeNull()
+  })
+
+  it("answers null for a draft order even when the year and email match", () => {
+    expect(toTrackedOrder({ ...order, is_draft_order: true }, match)).toBeNull()
   })
 
   it("answers null when there is no order or the order has no email", () => {
