@@ -75,7 +75,8 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P30 (T3d review, R2-001/R2-003/R2-004) — Naming: separate `PAGE_SIZE` from `MAX_FAVORITES`; `listFavorites` is a pass-through; give the seed's one-minute spacing a constant and document the midpoint fallback.
 - P31 (T4 verifier, A1) — After a partial refund, the order's `totals.total` falls (100 → 70) and a refund line is shown as well. Decide in F4 which total the storefront displays.
 - P32 (T4 verifier, A2/A4) — `GET /store/order-confirmations/:order_id` has no throttle. It is safe given the 80-bit ULID ids. The account list's `offset` is unbounded (a huge value answers 200 with no error).
-- P33 (T4 verifier) — Add the verifier's probes as regression tests in `order-status.spec.ts`: cancel after a partial refund (refunds `[30, 70]`, `cancelado`), and a canceled fulfillment (`preparando` → `pagado` → `cancelado`).
+- ~~P33~~ (done in L38) — Add the verifier's probes as regression tests in `order-status.spec.ts`: cancel after a partial refund (refunds `[30, 70]`, `cancelado`), and a canceled fulfillment (`preparando` → `pagado` → `cancelado`).
+- P34 (T4 review, R2-002) — `buildOrderView` casts a partial object to `OrderDetailDTO` to call the core-flows status helpers. A Medusa upgrade that reads a new field would fail silently. Tie the cast to `ORDER_VIEW_FIELDS`, or test the helpers on a full order.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -304,3 +305,10 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Gates:** lint 0; typecheck 0; unit 550; module 138; HTTP 18 suites / 199.
   - **Advisories:** P31–P33.
   - **Status:** T4 is done; review and PR are next.
+- L38 (2026-12-11) — Native review of T4 (`64a14f0..c9f1014`, owner granted): approved, lineage acknowledged. R4-001: the public confirmation route ran the full multi-join query before checking the cookie. R2-001: the summary recomputed the number. R2-002: a cast hides the fields core-flows reads (→ P34).
+  - **One bounded correction** (odd-worker, commit `bedc1b7`). `findConfirmedOrder`:
+    - a cookie that is missing or whose id part differs answers 404 with no database read;
+    - otherwise it reads only `id, display_id, created_at, is_draft_order`, then checks the credential (constant time) and the one-hour window;
+    - only then does the full view load.
+  - **Other fixes:** the summary reuses `view.number`. The P33 regression tests were added; they pass on the existing behavior.
+  - **RED → GREEN:** the lookup reverted gave 4/34 failing → 34/34. Unit `src/lib src/api` 273; order-views 10; order-status 10; lint 0; typecheck 0.
