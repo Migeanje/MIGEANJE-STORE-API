@@ -32,7 +32,7 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T3b — Favorites workflows and routes: `GET/POST /store/customers/me/favorites` and `DELETE /store/customers/me/favorites/:product_id`. Adding twice is a no-op, the 100 limit answers `favorites_limit`, unknown or unpublished products answer `invalid_product`. Route: delegated, after T3a. Commit `a4df850`.
   - [x] T3c — Seed step 29 (two demo favorites, idempotent) and `seed-check`. Route: delegated, after T3a. Commit `50b9d85`.
   - [x] T3d — Review correction: the owner decision in L30, that the 100 limit counts only published favorites, plus a test with an unpublished favorite; a partial seed re-run keeps the newest-first order; the T3 review's naming and documentation fixes (R2-003 to R2-007); and whatever the independent verifier finds. Route: delegated (odd-worker), after the verifier. Commit `b7d6cda`.
-- [ ] T4 — S4. Slice `feat/f3b-orders` (prepared locally on top of `feat/f3b-favorites` while PR #14 is open; #604). The MG-YYYY-NNNNNN number already exists (`src/lib/order-number.ts`, T2f). Units, from the L33 map:
+- [x] T4 — S4. Slice `feat/f3b-orders` (prepared locally on top of `feat/f3b-favorites` while PR #14 is open; #604). The MG-YYYY-NNNNNN number already exists (`src/lib/order-number.ts`, T2f). Units, from the L33 map:
   - [x] T4a — Pure ADR 0003 projection in `src/lib/order-status.ts`: status, timeline and refunds. A procurement-items seam stays empty until F3c. Route: delegated (odd-worker). Commit `33f755e`.
   - [x] T4b — Loader and tracking: Query fields, core-flows `getLastPaymentStatus` and `getLastFulfillmentStatus`, then T4a. Extends `POST /store/order-tracking` with `status`, `timeline` and `refunds`. Route: delegated, after T4a. Commit `d6ac085`.
   - [x] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder. Commit `c56cf68`.
@@ -73,6 +73,9 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P28 (T3 verifier, A2) — `DELETE /store/customers/me/favorites/%00` answers 500. It leaks nothing. The `/store` route guard could refuse control characters with 400.
 - P29 (T3 verifier A3, T3d review R1-001/R3-002) — Every add and list reads all of a customer's links, hidden ones included, so the cost grows with hidden links (73 ms to add with 300). Unlikely to matter at the expected scale.
 - P30 (T3d review, R2-001/R2-003/R2-004) — Naming: separate `PAGE_SIZE` from `MAX_FAVORITES`; `listFavorites` is a pass-through; give the seed's one-minute spacing a constant and document the midpoint fallback.
+- P31 (T4 verifier, A1) — After a partial refund, the order's `totals.total` falls (100 → 70) and a refund line is shown as well. Decide in F4 which total the storefront displays.
+- P32 (T4 verifier, A2/A4) — `GET /store/order-confirmations/:order_id` has no throttle. It is safe given the 80-bit ULID ids. The account list's `offset` is unbounded (a huge value answers 200 with no error).
+- P33 (T4 verifier) — Add the verifier's probes as regression tests in `order-status.spec.ts`: cancel after a partial refund (refunds `[30, 70]`, `cancelado`), and a canceled fulfillment (`preparando` → `pagado` → `cancelado`).
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -292,3 +295,12 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Routes:** both are registered through `src/api/middleware-routes/order-views.ts`, with an explicit `authenticate` as defense in depth.
   - **RED → GREEN:** unit modules missing → green; HTTP with the routes removed 9/10 failing → 10/10.
   - **Checks:** unit `src/lib src/api` 268; order-status 8; order-guards 13; route-bypass 43; lint 0; typecheck 0.
+- L37 (2026-12-11) — A session restart cut the first T4 verifier; it was relaunched. Independent verifier (odd-verify) on `6982453`: S4 passes, no blockers.
+  - **Order number and statuses:** MG-YYYY-NNNNNN appears on all three routes. Real-order probes: cancel after a partial refund, and a canceled fulfillment. Drafts are excluded everywhere.
+  - **PII:** no email, address or `customer_id` in any body.
+  - **Confirmation cookie:** order A's cookie on order B, a tampered cookie and a duplicate header all get 404. The one-hour window is enforced server-side (3,601 s → 404). Order ids are ULIDs with 80 random bits.
+  - **Account list:** `_` in an email matches only itself; Medusa rejects `%` and `\` in emails. Pagination abuse answers 400.
+  - **Auth and money:** actorless tokens get 401. Amounts are in major units, per ADR 0001.
+  - **Gates:** lint 0; typecheck 0; unit 550; module 138; HTTP 18 suites / 199.
+  - **Advisories:** P31–P33.
+  - **Status:** T4 is done; review and PR are next.
