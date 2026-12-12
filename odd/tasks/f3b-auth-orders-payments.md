@@ -77,6 +77,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P32 (T4 verifier, A2/A4) — `GET /store/order-confirmations/:order_id` has no throttle. It is safe given the 80-bit ULID ids. The account list's `offset` is unbounded (a huge value answers 200 with no error).
 - ~~P33~~ (done in L38) — Add the verifier's probes as regression tests in `order-status.spec.ts`: cancel after a partial refund (refunds `[30, 70]`, `cancelado`), and a canceled fulfillment (`preparando` → `pagado` → `cancelado`).
 - P34 (T4 review, R2-002) — `buildOrderView` casts a partial object to `OrderDetailDTO` to call the core-flows status helpers. A Medusa upgrade that reads a new field would fail silently. Tie the cast to `ORDER_VIEW_FIELDS`, or test the helpers on a full order.
+- P35 (T4 correction review, R2-001/R3-001/R2-002) — In `order-views.unit.spec.ts` (~171–185), `expect(calls).toHaveLength(calls.length ? 1 : 0)` is tautological; assert exactly one light read per case. The two casts in `confirmation-lookup.ts` are not tied to `CREDENTIAL_FIELDS`.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -312,3 +313,4 @@ Findings that appear after a slice's single review round (plus one correction) l
     - only then does the full view load.
   - **Other fixes:** the summary reuses `view.number`. The P33 regression tests were added; they pass on the existing behavior.
   - **RED → GREEN:** the lookup reverted gave 4/34 failing → 34/34. Unit `src/lib src/api` 273; order-views 10; order-status 10; lint 0; typecheck 0.
+- L39 (2026-12-11) — Second native review of T4, on its correction `c9f1014..HEAD` (owner granted as an extra round): approved and acknowledged. The test-assertion and cast suggestions → P35. PR #15 CI: pass.
