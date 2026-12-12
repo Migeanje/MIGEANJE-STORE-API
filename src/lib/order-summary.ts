@@ -1,4 +1,3 @@
-import { formatOrderNumber } from "./order-number"
 import type { OrderStatus } from "./order-status"
 import { buildOrderView, type OrderViewRecord } from "./order-view"
 
@@ -33,7 +32,7 @@ export const summarizeOrder = (order: OrderViewRecord): OrderSummary | null => {
   }
   return {
     id: view.id,
-    number: formatOrderNumber(order.display_id, order.created_at),
+    number: view.number,
     created_at: view.created_at,
     status: view.status,
     total: view.totals.total,

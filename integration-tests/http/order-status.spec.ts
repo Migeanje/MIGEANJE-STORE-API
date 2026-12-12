@@ -1,4 +1,5 @@
 import {
+  cancelOrderFulfillmentWorkflow,
   createApiKeysWorkflow,
   createRegionsWorkflow,
 } from "@medusajs/medusa/core-flows"
@@ -196,6 +197,42 @@ medusaIntegrationTestRunner({
         expect(view.refunds).toEqual([
           { amount: 40, currency_code: "pen", at: expect.any(String) },
         ])
+      })
+
+      it("answers cancelado after a partial refund, keeping both refunds", async () => {
+        const order = await place()
+        const paymentId = await driver.pay(order.id)
+        await driver.refund(paymentId, 30)
+
+        const partial = await track(order)
+        expect(partial.status).toEqual("pagado")
+
+        await driver.cancel(order.id)
+
+        const view = await track(order)
+        expect(view.status).toEqual("cancelado")
+        expect(view.refunds.map((r) => r.amount).sort((a, b) => a - b)).toEqual(
+          [30, 70],
+        )
+        expect(view.timeline.map((s) => s.status)).toEqual([
+          "pagado",
+          "cancelado",
+        ])
+      })
+
+      it("falls back from preparando to pagado when the fulfillment is canceled, then cancelado", async () => {
+        const order = await place()
+        await driver.pay(order.id)
+        const fulfillmentId = await driver.fulfill(order.id)
+        expect((await track(order)).status).toEqual("preparando")
+
+        await cancelOrderFulfillmentWorkflow(getContainer()).run({
+          input: { order_id: order.id, fulfillment_id: fulfillmentId },
+        })
+        expect((await track(order)).status).toEqual("pagado")
+
+        await driver.cancel(order.id)
+        expect((await track(order)).status).toEqual("cancelado")
       })
     })
   },

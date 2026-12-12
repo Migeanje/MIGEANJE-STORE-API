@@ -1,9 +1,11 @@
 import { MedusaError } from "@medusajs/framework/utils"
+import { ORDER_VIEW_FIELDS } from "../../lib/order-view"
 import { orderViewRoutes } from "../middleware-routes/order-views"
 import {
   buildEmailPattern,
   parsePage,
 } from "../store/customers/me/orders/account-orders"
+import { findConfirmedOrder } from "../store/order-confirmations/[order_id]/confirmation-lookup"
 import {
   CONFIRMATION_COOKIE,
   CONFIRMATION_WINDOW_MS,
@@ -127,5 +129,65 @@ describe("orderViewRoutes", () => {
     expect(route).toBeDefined()
     expect(route?.method).toEqual(["GET"])
     expect(route?.middlewares).toHaveLength(1)
+  })
+})
+
+describe("findConfirmedOrder (cheap credential check before the full view)", () => {
+  const NOW = new Date("2026-12-11T12:00:00.000Z")
+  const light = {
+    id: ORDER_ID,
+    display_id: 412,
+    created_at: "2026-12-11T11:30:00.000Z",
+    is_draft_order: false,
+  }
+  const fakeQuery = (record: unknown = light) => {
+    const calls: string[][] = []
+    return {
+      calls,
+      query: {
+        graph: async (args: { fields: string[] }) => {
+          calls.push(args.fields)
+          return { data: record ? [record] : [] }
+        },
+      },
+    }
+  }
+  const valid = `MG-2026-000412.${ORDER_ID}`
+
+  it.each([
+    ["a missing cookie", undefined],
+    ["a malformed cookie", "garbage"],
+    ["a cookie for another order id", "MG-2026-000412.order_other"],
+  ])("reads nothing for %s", async (_name, cookie) => {
+    const { query, calls } = fakeQuery()
+    await expect(
+      findConfirmedOrder(query, ORDER_ID, cookie, NOW),
+    ).resolves.toBeUndefined()
+    expect(calls).toEqual([])
+  })
+
+  it("never loads the full view for a wrong number, a draft or an expired order", async () => {
+    for (const [cookie, record] of [
+      [`MG-2026-000999.${ORDER_ID}`, light],
+      [valid, { ...light, is_draft_order: true }],
+      [valid, { ...light, created_at: "2026-12-11T10:00:00.000Z" }],
+      [valid, null],
+    ] as const) {
+      const { query, calls } = fakeQuery(record)
+      await expect(
+        findConfirmedOrder(query, ORDER_ID, cookie, NOW),
+      ).resolves.toBeUndefined()
+      expect(calls).toHaveLength(calls.length ? 1 : 0)
+      expect(calls.flat()).not.toContain("items.id")
+    }
+  })
+
+  it("loads the full view only after the credential passed", async () => {
+    const { query, calls } = fakeQuery()
+    const record = await findConfirmedOrder(query, ORDER_ID, valid, NOW)
+    expect(record).toEqual(light)
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).not.toContain("items.id")
+    expect(calls[1]).toEqual(ORDER_VIEW_FIELDS)
   })
 })

@@ -3,25 +3,18 @@ import {
   ContainerRegistrationKeys,
   MedusaError,
 } from "@medusajs/framework/utils"
-import { formatOrderNumber } from "../../../../lib/order-number"
-import {
-  buildOrderView,
-  ORDER_VIEW_FIELDS,
-  type OrderViewRecord,
-} from "../../../../lib/order-view"
+import { buildOrderView } from "../../../../lib/order-view"
 import { ORDER_NOT_FOUND_MESSAGE } from "../../../middleware-routes/order-guards"
-import {
-  CONFIRMATION_COOKIE,
-  isConfirmationCredential,
-  isWithinConfirmationWindow,
-} from "./credential"
+import { findConfirmedOrder } from "./confirmation-lookup"
+import { CONFIRMATION_COOKIE } from "./credential"
 
 /**
  * Order confirmation for the browser that paid (contract map). The credential
  * is the `mg_order` cookie (`<number>.<order id>`), valid for the first hour
  * after `created_at`. A wrong or missing cookie, an expired window, a draft
  * and an unknown id are the same 404, so the route never says which one it was.
- * The view carries no email or address.
+ * The credential is checked before the heavy order query (see
+ * `findConfirmedOrder`). The view carries no email or address.
  */
 export const GET = async (req: MedusaRequest, res: MedusaResponse) => {
   const notFound = () =>
@@ -30,32 +23,9 @@ export const GET = async (req: MedusaRequest, res: MedusaResponse) => {
   const cookie = (req.cookies as Record<string, unknown> | undefined)?.[
     CONFIRMATION_COOKIE
   ]
-  if (typeof cookie !== "string") {
-    throw notFound()
-  }
-
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
-  const {
-    data: [order],
-  } = await query.graph({
-    entity: "order",
-    fields: ORDER_VIEW_FIELDS,
-    filters: { id: req.params.order_id },
-  })
-  const record = order as unknown as OrderViewRecord | undefined
-  if (
-    !record ||
-    !isConfirmationCredential(
-      cookie,
-      formatOrderNumber(Number(record.display_id), record.created_at),
-      record.id,
-    ) ||
-    !isWithinConfirmationWindow(record.created_at)
-  ) {
-    throw notFound()
-  }
-
-  const view = buildOrderView(record)
+  const record = await findConfirmedOrder(query, req.params.order_id, cookie)
+  const view = record ? buildOrderView(record) : null
   if (!view) {
     throw notFound()
   }
