@@ -370,3 +370,20 @@ describe("lookupCharge", () => {
     })
   })
 })
+
+describe("lookupCharge from an earlier start", () => {
+  it("reaches back to `since` when it is older than the window", async () => {
+    const charge = seed({ at: minutesAgo(40) })
+    expect(await lookup({ since: new Date(minutesAgo(45)) })).toMatchObject({
+      kind: "adopt",
+      charge: { id: charge.id },
+    })
+  })
+
+  it("never narrows the window", async () => {
+    seed({ at: minutesAgo(10) })
+    expect((await lookup({ since: new Date(minutesAgo(1)) })).kind).toBe(
+      "adopt",
+    )
+  })
+})

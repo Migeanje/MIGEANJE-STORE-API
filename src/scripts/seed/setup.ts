@@ -16,6 +16,7 @@ import {
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
   updateApiKeysWorkflow,
+  updateRegionsWorkflow,
   updateStoresWorkflow,
 } from "@medusajs/medusa/core-flows"
 import {
@@ -51,6 +52,7 @@ export const SETUP = {
   regionName: "Perú",
   countryCode: "pe",
   taxProviderId: "tp_system",
+  paymentProviderId: "pp_culqi_culqi",
   stockLocationName: "Almacén Lima",
   fulfillmentProviderId: "manual_manual",
   shippingProfileName: "Default Shipping Profile",
@@ -134,17 +136,52 @@ const ensureStore = async (
   return store.id
 }
 
-/** Step 3. Payment providers come with the Culqi provider in F3b. */
-const ensureRegion = async (container: MedusaContainer) => {
+/** The Culqi provider exists only with its secret key (`src/config/culqi.ts`). */
+export const isCulqiRegistered = async (container: MedusaContainer) => {
+  const payment = container.resolve(Modules.PAYMENT)
+  const providers = await payment.listPaymentProviders({
+    id: [SETUP.paymentProviderId],
+    is_enabled: true,
+  })
+  return providers.length > 0
+}
+
+/**
+ * Step 3, with the region's payment provider (ADR 0005). A region that already
+ * exists gets the missing provider and keeps the others.
+ */
+export const ensureRegion = async (container: MedusaContainer) => {
   const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
   const { data } = await query.graph({
     entity: "region",
-    fields: ["id", "countries.iso_2"],
+    fields: ["id", "countries.iso_2", "payment_providers.id"],
   })
   const existing = data.find((region) =>
     region.countries?.some((country) => country?.iso_2 === SETUP.countryCode),
   )
+
+  const registered = await isCulqiRegistered(container)
+  if (!registered) {
+    logger.info(
+      `Seed setup layer: ${SETUP.paymentProviderId} is not registered (no CULQI_SECRET_KEY), so the region gets no Culqi payments.`,
+    )
+  }
+
   if (existing) {
+    const providers = (existing.payment_providers ?? []).flatMap((provider) =>
+      provider ? [provider.id] : [],
+    )
+    if (registered && !providers.includes(SETUP.paymentProviderId)) {
+      await updateRegionsWorkflow(container).run({
+        input: {
+          selector: { id: existing.id },
+          update: {
+            payment_providers: [...providers, SETUP.paymentProviderId],
+          },
+        },
+      })
+    }
     return existing.id
   }
 
@@ -155,6 +192,7 @@ const ensureRegion = async (container: MedusaContainer) => {
           name: SETUP.regionName,
           currency_code: SETUP.currencyCode,
           countries: [SETUP.countryCode],
+          payment_providers: registered ? [SETUP.paymentProviderId] : [],
         },
       ],
     },

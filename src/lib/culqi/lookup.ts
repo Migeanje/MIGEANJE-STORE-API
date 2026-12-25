@@ -30,6 +30,8 @@ export type LookupInput = {
   amountCents: number
   currency: string
   now: Date
+  /** Search from here when it is older than the window (design D-e). */
+  since?: Date
   /** Charges Culqi already denied to this session (the error's `charge_id`). */
   deniedChargeIds?: string[]
 }
@@ -58,7 +60,8 @@ export async function lookupCharge(
   { budgetMs = LOOKUP_BUDGET_MS }: { budgetMs?: number } = {},
 ): Promise<LookupResult> {
   const signal = AbortSignal.timeout(budgetMs)
-  const sinceMs = input.now.getTime() - LOOKUP_WINDOW_MS
+  const windowStart = input.now.getTime() - LOOKUP_WINDOW_MS
+  const sinceMs = Math.min(windowStart, input.since?.getTime() ?? windowStart)
   const matches: CulqiCharge[] = []
 
   const denied = new Set(input.deniedChargeIds)

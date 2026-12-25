@@ -112,6 +112,10 @@ STOREFRONT_SERVER_SECRET=<third-long-random-string>
 # Optional in development; required in production:
 # RESEND_API_KEY=<resend-api-key>
 # RESEND_FROM=Migeanje Store <hola@your-verified-domain>
+# Optional in development; CULQI_SECRET_KEY is required in production:
+# CULQI_SECRET_KEY=sk_test_<key>
+# CULQI_API_URL=http://localhost:<port>
+# CULQI_LIVE_ENABLED=true
 SEED_DEMO_PASSWORD=<demo-password>
 ```
 
@@ -120,6 +124,10 @@ SEED_DEMO_PASSWORD=<demo-password>
 - `STOREFRONT_URL` is the base of the links in verification and password-reset emails. Production requires an `https` URL.
 - `STOREFRONT_SERVER_SECRET` is the credential the storefront server sends in `x-storefront-secret`. Only requests carrying it may forward the customer's IP in `X-Forwarded-For` (decision D9). Without it, every request is counted by its own address. The storefront uses the same value. Production requires at least 32 characters (`src/config/storefront.ts`).
 - `RESEND_API_KEY` and `RESEND_FROM` send customer emails through Resend. Set both or neither. Without them, development logs emails through the local notification provider. Production refuses to boot without them.
+- `CULQI_SECRET_KEY` registers the Culqi payment provider `pp_culqi_culqi` (`src/config/culqi.ts`). Without it, development and test run without Culqi payments, and production refuses to boot. It must start with `sk_test_` or `sk_live_`. The seed's `setup` layer adds the provider to the Perú region when it is registered, so run it again after setting the key. `seed-check.ts` fails while that region has any other payment provider, such as `pp_system_default`, because an order could be completed without paying; remove it in the admin.
+- `CULQI_LIVE_ENABLED` must be exactly `true` to accept an `sk_live_` key. Turn it on only when `STOREFRONT_SERVER_SECRET` and client IP forwarding are in place; the boot logs an error otherwise.
+- `CULQI_API_URL` points the provider at a simulated Culqi. Only a `localhost` address is accepted, never with a live key or in production. Leave it unset to reach the real API.
+- Yape is off in code; no variable turns it on (ADR 0009, M23).
 - `SEED_DEMO_PASSWORD` is the password of the public demo account `demo@migeanje.pe` (8 to 128 characters). Only the seed's demo layer reads it; it refuses to run without it and when `NODE_ENV` is `production`.
 - Generate each secret with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
 

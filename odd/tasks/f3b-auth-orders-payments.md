@@ -41,7 +41,7 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
 - [ ] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false). Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. M17 is not needed (S1 holds, L42). Design: L42. Units:
   - [x] T5a — Culqi core in `src/lib/culqi` (no Medusa imports): HTTP client, céntimos converter, answer classifier, decline map, charge and refund lookup; plus the simulated Culqi server for tests. Route: delegated (Writer trigger (a): parallel with T5b). Evidence: L43.
   - [x] T5b — Checkout guards: attempt cap (M13), payment-session binding, `validate` hook (M14). Route: delegated (as T5a). Evidence: L44.
-  - [ ] T5c — Provider `pp_culqi_culqi` (M10–M12, M16, M18, M19, M23), its config, and region Perú in the seed and `seed-check`. Route: delegated, after T5a.
+  - [x] T5c — Provider `pp_culqi_culqi` (M10–M12, M16, M18, M19, M23), its config, and region Perú in the seed and `seed-check`. Route: delegated, after T5a. Evidence: L45.
   - [ ] T5d — Cart checkout tests against the simulated server, and the runtime spikes marked in L42. Route: delegated, after T5b and T5c.
   - [ ] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
 - [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Route: to be decided.
@@ -87,6 +87,9 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P35 (T4 correction review, R2-001/R3-001/R2-002) — In `order-views.unit.spec.ts` (~171–185), `expect(calls).toHaveLength(calls.length ? 1 : 0)` is tautological; assert exactly one light read per case. The two casts in `confirmation-lookup.ts` are not tied to `CREDENTIAL_FIELDS`.
 - P36 (T5 map) — The cart-completion lock is in memory, per process. Two API processes (a rolling deploy, or horizontal scaling) would share no lock. Before running more than one process, add the Redis locking module. Owner decision in F5, because completions would then stop when Redis is down.
 - P37 (T5b) — With Redis down, the attempt cap logs an error on every completion, but nothing alerts the owner after 5 minutes (ADR 0005 decision 4). Wire it to the Telegram channel in T6, with P13.
+- P38 (T5c) — Double-charge paths that code alone cannot close; all need the sandbox or an owner decision before live keys: (a) a retry before Culqi lists the first charge, when the process died or the session was replaced, so no `unknown` state exists (S5); (b) two API processes (P36); (c) a customer who starts a new cart after an `unknown` outcome, because it has another payment collection (the daily report lists the first charge as `orphan`); (d) Culqi omitting `metadata` in both the list and the detail; (e) clock skew above 5 minutes.
+- P39 (T5c) — Two equal admin refunds sent at the same instant can leave two refunds in Medusa and one at Culqi. Money is never returned twice; the books would disagree.
+- P40 (T5c) — A cart whose collection has more than 500 newer Culqi charges cannot be charged (page limit), and a first charge for another amount keeps that cart `unknown` until it is refunded.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -373,3 +376,11 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **RED → GREEN:** middleware unit 8/9 failing → 9; hook unit 18/23 failing → 23; HTTP `checkout-guards.spec.ts` 9/11 failing → 11/11. Also auth-throttle and route-bypass 58; unit 832.
   - **Left for T5d:** the real provider writing those keys, a real crash between the order and the authorization, and S2.
   - **Risk:** items 2, 3 and 4.
+- L45 (2026-12-25) — T5c done (odd-worker); the parent read the provider, the config and the seed diff.
+  - **Provider** `src/modules/culqi-payment`: one charge per session, lookup before every charge, `unknown` whenever the outcome is unclear, 3DS through `requires_more`, idempotent refund and cancel (D-f), log-only webhook, Yape refused. The session also stores `denied_charge_ids`, `attempted_at`, `unknown_since` and two sha256 digests for 3DS; `client` never reaches a payment record.
+  - **Amendment to D-e:** every lookup reaches back to the creation of the payment collection, read from its ULID (`collection-time.ts`). RED: a session replaced after an `unknown` outcome and retried at 25 minutes or 3 hours posted 2 charges; a process that died after the charge posted 1 more. GREEN: both adopt the first charge.
+  - **Choices beyond the design, accepted:** a rejected retry on an `unknown` session stays `unknown`; no refund is sent when the charge shows more money returned than the refund list.
+  - **Config** `src/config/culqi.ts`: without `CULQI_SECRET_KEY`, development and tests run without Culqi and production refuses to boot. `sk_live_` needs `CULQI_LIVE_ENABLED=true`. `CULQI_API_URL` accepts only localhost, never with a live key or in production.
+  - **Seed:** region Perú gets `pp_culqi_culqi` when it is registered. `seed-check` fails if the region has any other payment provider, because `pp_system_default` completes orders without charging.
+  - **RED → GREEN:** provider 62/69 failing on stubs → 80/80 after the follow-up; config 12 failing → 44/44; seed-all 4 failing → 9/9. Also culqi core 161, scripts 81, seed-demo 16.
+  - **Risk:** items 1, 2 and 5.

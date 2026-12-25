@@ -24,7 +24,8 @@ import { DEMO_STOCK } from "./demo"
 import type { Layer } from "./layers"
 import { centimosToMajor } from "./money"
 import { graphRows } from "./query"
-import { SETUP } from "./setup"
+import { otherProvidersCheck } from "./region-payment"
+import { isCulqiRegistered, SETUP } from "./setup"
 import { loadUbigeoTree } from "./ubigeo"
 
 /**
@@ -163,6 +164,20 @@ async function referenceChecks(container: MedusaContainer) {
   return results
 }
 
+/** The region takes card payments through Culqi, when Culqi is configured. */
+async function regionPaymentCheck(
+  container: MedusaContainer,
+  providers: string[],
+): Promise<CheckResult> {
+  const name = `Region payment provider ${SETUP.paymentProviderId}`
+  if (!(await isCulqiRegistered(container))) {
+    return skipped(name, "not registered: CULQI_SECRET_KEY is not set")
+  }
+  return providers.includes(SETUP.paymentProviderId)
+    ? pass(name)
+    : fail(name, `the region has ${JSON.stringify(providers)}`)
+}
+
 async function setupChecks(container: MedusaContainer, regime: Regime) {
   const results: CheckResult[] = []
 
@@ -181,6 +196,9 @@ async function setupChecks(container: MedusaContainer, regime: Regime) {
     "countries.iso_2",
     "payment_providers.id",
   ])
+  const providers = regions.flatMap((region) =>
+    region.payment_providers.map((provider) => provider.id),
+  )
   results.push(
     same(
       "Regions",
@@ -190,10 +208,8 @@ async function setupChecks(container: MedusaContainer, regime: Regime) {
       ]),
       [["pen", ["pe"]]],
     ),
-    skipped(
-      "Region payment provider pp_culqi_culqi",
-      "the Culqi provider arrives in F3b",
-    ),
+    await regionPaymentCheck(container, providers),
+    otherProvidersCheck(providers),
   )
 
   const taxRegions = await graphRows<{

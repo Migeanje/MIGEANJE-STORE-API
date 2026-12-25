@@ -1,0 +1,187 @@
+import { type Data, type Harness, harness, merge } from "./support"
+
+let h: Harness
+beforeEach(async () => {
+  h = await harness()
+})
+afterEach(() => h.culqi.close())
+
+/** A captured payment: its data is what `authorizePayment` returned. */
+const captured = async () => {
+  const session = await h.open()
+  await session.pay()
+  const { data } = await session.authorize()
+  const payment: { data: Data } = { data }
+  const run = async (
+    method: "refundPayment" | "cancelPayment",
+    amount?: number,
+  ) => {
+    const result = await h.provider[method]({
+      data: payment.data,
+      amount: { value: String(amount), precision: 20 },
+    } as never)
+    payment.data = merge(payment.data, result.data as Data)
+    return payment.data
+  }
+  return {
+    payment,
+    chargeId: data.charge_id as string,
+    refund: (amount: number) => run("refundPayment", amount),
+    cancel: () => run("cancelPayment"),
+  }
+}
+
+const posts = () =>
+  h.culqi.requests.filter(
+    (request) => request.method === "POST" && request.path === "/v2/refunds",
+  )
+const returned = () =>
+  h.culqi.refunds.reduce((sum, refund) => sum + refund.body.amount, 0)
+
+describe("refundPayment", () => {
+  it("refunds with solicitud_comprador and records it", async () => {
+    const p = await captured()
+    const data = await p.refund(30)
+
+    expect(posts()[0].body).toEqual({
+      charge_id: p.chargeId,
+      amount: 3000,
+      reason: "solicitud_comprador",
+    })
+    expect(data.refunds).toEqual([
+      {
+        id: h.culqi.refunds[0].body.id,
+        amount_cents: 3000,
+        status: "completa",
+      },
+    ])
+    expect(data.charge_id).toBe(p.chargeId)
+  })
+
+  it("lets two equal partial refunds through, then clears the charge", async () => {
+    const p = await captured()
+    await p.refund(50)
+    const data = await p.refund(50)
+
+    expect(posts()).toHaveLength(2)
+    expect(returned()).toBe(10000)
+    expect(data.refunds).toHaveLength(2)
+    expect(data.charge_id).toBeNull()
+  })
+
+  it("throws on Rechazado and records nothing", async () => {
+    const p = await captured()
+    h.culqi.script("createRefund", { refund: "Rechazado" })
+    await expect(p.refund(30)).rejects.toThrow(/rejected/i)
+    expect(p.payment.data.refunds).toBeFalsy()
+  })
+
+  it("keeps the charge while a refund is Pendiente", async () => {
+    const p = await captured()
+    h.culqi.script("createRefund", { refund: "Pendiente" })
+    const data = await p.refund(100)
+    expect(data.refunds).toMatchObject([{ status: "pendiente" }])
+    expect(data.charge_id).toBe(p.chargeId)
+  })
+
+  it("re-reads once when the answer is lost", async () => {
+    const p = await captured()
+    h.culqi.script("createRefund", "drop")
+    expect((await p.refund(30)).refunds).toHaveLength(1)
+    expect(posts()).toHaveLength(1)
+  })
+
+  it("returns the money once when the answer and the re-read are lost", async () => {
+    const p = await captured()
+    h.culqi.script("listRefunds", "approve", { status: 500 })
+    h.culqi.script("createRefund", "drop")
+    await expect(p.refund(30)).rejects.toThrow()
+
+    const data = await p.refund(30)
+
+    expect(data.refunds).toHaveLength(1)
+    expect(posts()).toHaveLength(1)
+    expect(returned()).toBe(3000)
+  })
+
+  it("throws when the ambiguous refund is not listed", async () => {
+    const p = await captured()
+    h.culqi.script("createRefund", { status: 500 })
+    await expect(p.refund(30)).rejects.toThrow(/unconfirmed/i)
+  })
+
+  it.each(["listRefunds", "getCharge"] as const)(
+    "sends nothing when %s fails",
+    async (operation) => {
+      const p = await captured()
+      h.culqi.script(operation, { status: 500 })
+      await expect(p.refund(30)).rejects.toThrow()
+      expect(posts()).toHaveLength(0)
+    },
+  )
+
+  it("sends nothing when the charge shows a refund the list does not", async () => {
+    const p = await captured()
+    h.culqi.charges[0].body.amount_refunded = 3000
+    await expect(p.refund(30)).rejects.toThrow()
+    expect(posts()).toHaveLength(0)
+  })
+
+  it("rejects a fraction of a céntimo", async () => {
+    const p = await captured()
+    await expect(p.refund(0.001)).rejects.toThrow()
+    expect(posts()).toHaveLength(0)
+  })
+})
+
+describe("cancelPayment", () => {
+  it("refunds what is left of the charge", async () => {
+    const p = await captured()
+    await p.refund(30)
+    const data = await p.cancel()
+
+    expect(posts()[1].body).toMatchObject({
+      amount: 7000,
+      reason: "solicitud_comprador",
+    })
+    expect(data.charge_id).toBeNull()
+  })
+
+  it.each([
+    ["stored", true],
+    ["discarded", false],
+  ])(
+    "followed by a refund returns the money once (cancel data %s)",
+    async (_name, stored) => {
+      const p = await captured()
+      const before = p.payment.data
+      await p.cancel()
+      if (!stored) p.payment.data = before
+
+      const data = await p.refund(100)
+
+      expect(posts()).toHaveLength(1)
+      expect(returned()).toBe(10000)
+      expect(data.refunds).toHaveLength(1)
+    },
+  )
+
+  it("after a full refund sends nothing", async () => {
+    const p = await captured()
+    await p.refund(100)
+    await p.cancel()
+    expect(posts()).toHaveLength(1)
+  })
+
+  it("does nothing without a charge", async () => {
+    const data = { charge_status: null, charge_id: null }
+    expect(await h.provider.cancelPayment({ data })).toEqual({ data })
+    expect(h.culqi.requests).toHaveLength(0)
+  })
+
+  it("throws on Rechazado", async () => {
+    const p = await captured()
+    h.culqi.script("createRefund", { refund: "Rechazado" })
+    await expect(p.cancel()).rejects.toThrow(/rejected/i)
+  })
+})

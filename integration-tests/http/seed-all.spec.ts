@@ -1,4 +1,9 @@
-import { Modules } from "@medusajs/framework/utils"
+import type { MedusaContainer } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import {
+  createRegionsWorkflow,
+  updateRegionsWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { snapshot } from "../../src/scripts/seed/__tests__/support"
 import {
@@ -12,10 +17,28 @@ import { runSeed } from "../../src/scripts/seed/run"
 
 jest.setTimeout(600 * 1000)
 
+// Registers pp_culqi_culqi (the seed never calls Culqi). Set here because
+// medusa-config is loaded before the runner applies its env.
+process.env.CULQI_SECRET_KEY = "sk_test_simulated"
+
 const development = {
   nodeEnv: "development",
   env: { SEED_DEMO_PASSWORD: "demo-password-for-tests" },
   regime: "nrus" as const,
+}
+
+const regionProviders = async (container: MedusaContainer) => {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "region",
+    fields: ["id", "payment_providers.id"],
+  })
+  return data.map((region) => ({
+    id: region.id,
+    providers: (region.payment_providers ?? [])
+      .map((provider) => provider?.id)
+      .sort(),
+  }))
 }
 
 medusaIntegrationTestRunner({
@@ -49,12 +72,75 @@ medusaIntegrationTestRunner({
             .sort(),
         ).toEqual(
           [
-            "Region payment provider pp_culqi_culqi",
             "Demo supplier and 7 offers",
             "No supplier offer on an Apple variant",
             "variantAvailability is unavailable with max_quantity 0",
           ].sort(),
         )
+      })
+
+      it("gives the Perú region pp_culqi_culqi", async () => {
+        const container = getContainer()
+
+        await runSeed(container, ["setup"], development)
+
+        expect(await regionProviders(container)).toEqual([
+          { id: expect.any(String), providers: ["pp_culqi_culqi"] },
+        ])
+      })
+
+      it("adds pp_culqi_culqi to an existing region once, keeping its providers", async () => {
+        const container = getContainer()
+        const {
+          result: [region],
+        } = await createRegionsWorkflow(container).run({
+          input: {
+            regions: [
+              {
+                name: "Perú",
+                currency_code: "pen",
+                countries: ["pe"],
+                payment_providers: ["pp_system_default"],
+              },
+            ],
+          },
+        })
+
+        await runSeed(container, ["setup"], development)
+        const before = await snapshot(container)
+        await runSeed(container, ["setup"], development)
+
+        expect(await regionProviders(container)).toEqual([
+          {
+            id: region.id,
+            providers: ["pp_culqi_culqi", "pp_system_default"],
+          },
+        ])
+        expect(await snapshot(container)).toEqual(before)
+        // The seed keeps the provider; the check refuses it.
+        expect(
+          failures(await runCounts(container, ["setup"], "nrus")).map(
+            (result) => result.name,
+          ),
+        ).toEqual(["Region takes no unpaid payment provider"])
+      })
+
+      it("fails the check when the region loses pp_culqi_culqi", async () => {
+        const container = getContainer()
+        await runSeed(container, ["setup"], development)
+        const [region] = await regionProviders(container)
+        await updateRegionsWorkflow(container).run({
+          input: {
+            selector: { id: region.id },
+            update: { payment_providers: [] },
+          },
+        })
+
+        expect(
+          failures(await runCounts(container, ["setup"], "nrus")).map(
+            (result) => result.name,
+          ),
+        ).toEqual(["Region payment provider pp_culqi_culqi"])
       })
 
       it("rejects an unknown layer before writing anything", async () => {
