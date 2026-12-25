@@ -96,6 +96,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P44 (T5 verifier) — When a completion fails after the charge and its refund cannot be confirmed, the cart stays blocked with "The payment of this cart is under review". The owner checks the charge in the CulqiPanel; the daily report must list it (T6, with P43).
 - P45 (T5 verifier, advisories) — A session replaced while its charge is in flight answers 404, and the customer sees two charges, one of them refunded. `/store/carts/<id>%00/complete` answers 500 (merge with P28). On a replaced session, a failed lookup says `try_again` although an earlier attempt may have charged.
 - P46 (T5 verifier) — One HTTP run failed in `auth-throttle.spec.ts` because the test database was still in use ("está siendo utilizada por otros usuarios"); alone it passed 15/15. Test-runner flake; watch it in CI.
+- P47 (T5 verifier) — A refund and an order cancel sent at the same instant can end with the order canceled and only the partial refund returned (10.00 of 129.90). Medusa's own check refuses the cancel's refund ("You cannot refund more than what is captured on the payment") and cancels anyway; it happens without our code. From 30 ms apart, everything is returned. The daily report could list canceled orders whose charge is not fully refunded (T6).
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -413,3 +414,4 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Fix (parent, test-first):** `RefundGate` queues instead of refusing. A waiting request works on its copy plus the refunds made meanwhile. Only a request that arrives more than 1 second after a refund, and still lacks it, is refused for 10 seconds, because Medusa may have failed to save it.
   - **RED → GREEN:** 3 provider unit tests and 2 checkout tests → provider unit 88/88, `culqi-checkout.spec.ts` 24/24, lint 0, typecheck 0.
   - **Risk:** items 1 and 4.
+- L49 (2026-12-25) — Last recheck (odd-verify) on `aa0efc6`: R1 and B2 closed, no regression, no blocker. Lint 0, typecheck 0, unit 856, HTTP 20 suites / 239. One residual case in Medusa itself → P47. The native review runs in four parts by path (core, provider, guards with config and seed, checkout tests with docs), each on the final code in its own detached worktree.
