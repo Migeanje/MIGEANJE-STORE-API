@@ -38,7 +38,12 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T4a — Pure ADR 0003 projection in `src/lib/order-status.ts`: status, timeline and refunds. A procurement-items seam stays empty until F3c. Route: delegated (odd-worker). Commit `33f755e`.
   - [x] T4b — Loader and tracking: Query fields, core-flows `getLastPaymentStatus` and `getLastFulfillmentStatus`, then T4a. Extends `POST /store/order-tracking` with `status`, `timeline` and `refunds`. Route: delegated, after T4a. Commit `d6ac085`.
   - [x] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder. Commit `c56cf68`.
-- [ ] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false); M17 only if spike S1 fails. Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. Route: to be decided from the L40 maps.
+- [ ] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false); M17 only if spike S1 fails. Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. M17 is not needed (S1 holds, L42). Design: L42. Units:
+  - [ ] T5a — Culqi core in `src/lib/culqi` (no Medusa imports): HTTP client, céntimos converter, answer classifier, decline map, charge and refund lookup; plus the simulated Culqi server for tests. Route: delegated (Writer trigger (a): parallel with T5b).
+  - [ ] T5b — Checkout guards: attempt cap (M13), payment-session binding, `validate` hook (M14). Route: delegated (as T5a).
+  - [ ] T5c — Provider `pp_culqi_culqi` (M10–M12, M16, M18, M19, M23), its config, and region Perú in the seed and `seed-check`. Route: delegated, after T5a.
+  - [ ] T5d — Cart checkout tests against the simulated server, and the runtime spikes marked in L42. Route: delegated, after T5b and T5c.
+  - [ ] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
 - [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Route: to be decided.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
 
@@ -80,6 +85,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - ~~P33~~ (done in L38) — Add the verifier's probes as regression tests in `order-status.spec.ts`: cancel after a partial refund (refunds `[30, 70]`, `cancelado`), and a canceled fulfillment (`preparando` → `pagado` → `cancelado`).
 - P34 (T4 review, R2-002) — `buildOrderView` casts a partial object to `OrderDetailDTO` to call the core-flows status helpers. A Medusa upgrade that reads a new field would fail silently. Tie the cast to `ORDER_VIEW_FIELDS`, or test the helpers on a full order.
 - P35 (T4 correction review, R2-001/R3-001/R2-002) — In `order-views.unit.spec.ts` (~171–185), `expect(calls).toHaveLength(calls.length ? 1 : 0)` is tautological; assert exactly one light read per case. The two casts in `confirmation-lookup.ts` are not tied to `CREDENTIAL_FIELDS`.
+- P36 (T5 map) — The cart-completion lock is in memory, per process. Two API processes (a rolling deploy, or horizontal scaling) would share no lock. Before running more than one process, add the Redis locking module. Owner decision in F5, because completions would then stop when Redis is down.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -333,3 +339,21 @@ Findings that appear after a slice's single review round (plus one correction) l
 
   Two odd-explorers launched in parallel: Medusa payment internals (spikes S1, S2, S4, S7, S11, S13) and the official Culqi API contract (the simulated client's source).
 - L41 (2026-12-25) — Native review of the L40 tracking change (owner granted): approved, lineage `review-0efaffb0c67b8806`, acknowledged. Its valid warnings (T5 and T6 did not match the rewritten S5 and S8) are fixed in those two lines.
+- L42 (2026-12-25) — T5 maps (two odd-explorers) and design. Second native review of the notes (`58b92b3..a851a4f`, owner granted): approved, lineage `review-163251685d1fac1a`, acknowledged; its one suggestion was refuted (the S5 quote is complete).
+  - **Spikes answered from installed 2.22.7 code:**
+    - S1 yes: `captured` creates the payment and its Capture row without calling the provider's `capturePayment`. M17 is not built.
+    - S2: `requires_more` and `error` keep status and data, but completion should answer HTTP 400 `not_allowed`, not a 200 cart (runtime test pending). A provider that throws saves nothing.
+    - S4: the session id arrives as `context.idempotency_key` (and `data.session_id` in `initiatePayment`). The cart id reaches no method.
+    - S7 no: refunds always send `solicitud_comprador`.
+    - S11: session data is deep-merged. Omitted keys survive, `null` overwrites, `client` survives.
+    - S13 no: refund and cancel data go to the payment only. Compensation runs `cancelPayment` and then `refundPayment`, and recreates the session seeded with the old data.
+  - **Spikes answered from Culqi's documentation:** S10 (Custom Checkout; v4 is being retired); S11 Culqi half (a token lasts 5 minutes and works once); most of S3 (script `https://3ds.culqi.com`, result through a `message` event). S8, S9 and S12 partly. S5, S6 and S14 need the sandbox or Culqi support.
+  - **Design decisions (parent), on top of ADR 0005:**
+    - D-a **Binding.** A middleware on the create-session route replaces the caller's `data` with `{ payment_collection_id }` taken from the path. The charge metadata carries `medusa_session_id` and `medusa_payment_collection_id` (instead of `medusa_cart_id`, which the provider cannot know). The lookup matches either id, so a session replaced after an `unknown` outcome no longer hides its charge.
+    - D-b **Lookup without date or amount filters.** Culqi does not document the unit of `creation_date_from`; a wrong unit would return an empty list and allow a second charge. List by `email` only, newest first, and filter the 20 minutes locally, accepting seconds or milliseconds. An answer that cannot be understood, or a recent approved charge without readable metadata, counts as a failed lookup: no charge is sent.
+    - D-c **Match rules.** Same collection, approved, not refunded, same amount and currency: adopt. Different amount: `unknown`, never charge. Refunds are read from `GET /v2/refunds` (it documents `charge_id` in each item) and from `amount_refunded`; the larger wins. Fully refunded with `Completa`: ignore the charge. Any other refund, or a failed refund read: `unknown`.
+    - D-d **Approval.** `object: "charge"`, a `chr_` id, `outcome.type` `venta_exitosa` and `capture: true`. `paid` is ignored (it is `false` in the official approved example). A 2xx answer that is neither this nor REVIEW is ambiguous.
+    - D-e **Session life.** `initiatePayment` resets every provider-owned key with `null`. `updatePayment` returns `pending`, so a declined session accepts a new token. It keeps `charge_status: "unknown"`.
+    - D-f **Refund and cancel** are idempotent together: both read `payment.data.refunds`, and the second one sends nothing to Culqi and succeeds when the money is already returned.
+    - D-g **Crash after the order exists.** The `validate` hook refuses a repeated completion whose order has no authorized payment, instead of reporting an unpaid order as success. To prove at runtime.
+    - D-h **Time.** The lookup, charge and second lookup together stay under 60 s (cart lock TTL: 120 s).
