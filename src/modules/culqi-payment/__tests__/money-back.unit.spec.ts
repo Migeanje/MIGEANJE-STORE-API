@@ -127,6 +127,35 @@ describe("refundPayment", () => {
     expect(posts()).toHaveLength(0)
   })
 
+  // Medusa's own check lets a rounding difference of a céntimo through.
+  it("asks Culqi nothing for more than what is left", async () => {
+    const p = await captured()
+    await p.refund(80)
+    const before = h.culqi.requests.length
+    await expect(p.refund(20.01)).rejects.toThrow(/left to refund/i)
+    expect(h.culqi.requests).toHaveLength(before)
+  })
+
+  it("refuses any amount once everything was refunded", async () => {
+    const p = await captured()
+    await p.refund(100)
+    await expect(p.refund(0.01)).rejects.toThrow(/left to refund/i)
+    expect(p.payment.data.refunds).toHaveLength(1)
+  })
+
+  it("refunds again after a pending refund was rejected", async () => {
+    const p = await captured()
+    h.culqi.script("createRefund", { refund: "Pendiente" })
+    await p.refund(100)
+    h.culqi.refunds[0].body.status = "Rechazado"
+    h.culqi.charges[0].body.amount_refunded = 0
+
+    const data = await p.refund(100)
+
+    expect(posts()).toHaveLength(2)
+    expect(data.charge_id).toBeNull()
+  })
+
   it("rejects a fraction of a céntimo", async () => {
     const p = await captured()
     await expect(p.refund(0.001)).rejects.toThrow()
@@ -165,6 +194,14 @@ describe("cancelPayment", () => {
       expect(data.refunds).toHaveLength(1)
     },
   )
+
+  it("covers the refund of its own amount only once", async () => {
+    const p = await captured()
+    await p.cancel()
+    await p.refund(100)
+    await expect(p.refund(0.01)).rejects.toThrow(/left to refund/i)
+    expect(posts()).toHaveLength(1)
+  })
 
   it("after a full refund sends nothing", async () => {
     const p = await captured()

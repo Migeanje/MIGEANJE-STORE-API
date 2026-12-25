@@ -85,7 +85,8 @@ function invalidCharge(input: Json): string | undefined {
   return entries.length <= 20 && entries.every(fits) ? undefined : "metadata"
 }
 
-export async function startCulqiServer() {
+/** `port` fixes the address, for a server configured before it starts. */
+export async function startCulqiServer({ port = 0 } = {}) {
   const secretKey = "sk_test_simulated"
   const charges: Stored[] = []
   const refunds: Stored[] = []
@@ -314,7 +315,7 @@ export async function startCulqiServer() {
     }
     reply(answer)
   })
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done))
+  await new Promise<void>((done) => server.listen(port, "127.0.0.1", done))
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
   const simulator = {
@@ -337,6 +338,13 @@ export async function startCulqiServer() {
     chargePosts: () =>
       requests.filter((r) => r.method === "POST" && r.path === "/v2/charges")
         .length,
+    /** Forgets every charge, refund, request and script, but not the ids. */
+    reset() {
+      for (const timer of timers) clearTimeout(timer)
+      for (const list of [charges, refunds, requests]) list.length = 0
+      for (const set of [timers, usedTokens, awaiting3DS]) set.clear()
+      scripts.clear()
+    },
     close() {
       for (const timer of timers) clearTimeout(timer)
       server.closeAllConnections()

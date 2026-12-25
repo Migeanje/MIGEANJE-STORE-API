@@ -24,6 +24,8 @@ const unconfirmed = () =>
 
 const rejected = () => fail("Culqi rejected the refund")
 
+const tooMuch = () => fail("The refund is above what is left to refund")
+
 const sum = (refunds: { amount_cents: number }[]) =>
   refunds.reduce((total, refund) => total + refund.amount_cents, 0)
 
@@ -142,13 +144,25 @@ export async function refund(
   data: Record<string, unknown>,
   amountCents: number,
 ) {
-  const { charge_id, refunds, amount_cents } = ownedData(data)
+  const { charge_id, refunds, amount_cents, canceled_cents } = ownedData(data)
   const recorded = refunds ?? []
-  // Already returned in full, by a cancel: nothing to send.
-  const returned = !!amount_cents && taken(recorded) >= amount_cents
-  if (returned) return data
-  if (!charge_id) return fail("There is no Culqi charge to refund")
   if (amountCents <= 0) return fail("A refund needs a positive amount")
+  // A failed completion cancels and then refunds: the cancel already returned
+  // this money, so there is nothing to send.
+  if (canceled_cents && amountCents <= canceled_cents) {
+    return { ...data, canceled_cents: canceled_cents - amountCents }
+  }
+  // Medusa accepts a céntimo above what is left. Culqi is asked only when a
+  // pending refund may have been rejected since.
+  const settledAll = recorded.every((refund) => refund.status !== "pendiente")
+  if (
+    amount_cents &&
+    settledAll &&
+    amountCents > amount_cents - taken(recorded)
+  ) {
+    return tooMuch()
+  }
+  if (!charge_id) return fail("There is no Culqi charge to refund")
 
   const state = await readState(client, charge_id, recorded)
   // A refund Culqi holds and we do not is one whose answer was lost.
@@ -158,6 +172,8 @@ export async function refund(
     return settled(data, state.charge, [...state.known, record(lost)])
   }
   if (state.unlisted) return unconfirmed()
+  const returned = taken([...state.known, ...state.unrecorded.map(record)])
+  if (amountCents > state.charge.amount - returned) return tooMuch()
   const sent = await send(client, charge_id, amountCents, state.seen)
   return settled(data, state.charge, [...state.known, sent])
 }
@@ -166,7 +182,7 @@ export async function cancel(
   client: CulqiClient,
   data: Record<string, unknown>,
 ) {
-  const { charge_id, refunds } = ownedData(data)
+  const { charge_id, refunds, canceled_cents } = ownedData(data)
   if (!charge_id) return data
 
   const state = await readState(client, charge_id, refunds ?? [])
@@ -179,5 +195,10 @@ export async function cancel(
   if (left > 0) {
     all.push(await send(client, charge_id, left, state.seen))
   }
-  return settled(data, state.charge, all)
+  // What this cancel returned beyond the refunds already recorded.
+  const covered = state.charge.amount - taken(state.known)
+  return {
+    ...settled(data, state.charge, all),
+    canceled_cents: (canceled_cents ?? 0) + covered,
+  }
 }

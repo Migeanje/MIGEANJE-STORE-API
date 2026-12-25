@@ -28,6 +28,8 @@ export type OwnedData = {
   decline_reason?: DeclineReason | "authentication_failed" | "pending" | null
   denied_charge_ids?: string[] | null
   refunds?: RecordedRefund[] | null
+  /** Returned by a cancel and not yet claimed by a refund (D-f). */
+  canceled_cents?: number | null
   /** When the last charge request with an unknown outcome was sent (D-e). */
   attempted_at?: number | null
   /** The earliest time a charge of this session may exist (D-e). */
@@ -46,6 +48,7 @@ const OWNED_KEYS = [
   "decline_reason",
   "denied_charge_ids",
   "refunds",
+  "canceled_cents",
   "attempted_at",
   "unknown_since",
   "threeds_token_hash",

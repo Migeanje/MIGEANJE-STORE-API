@@ -32,6 +32,7 @@ describe("initiatePayment", () => {
       decline_reason: null,
       denied_charge_ids: null,
       refunds: null,
+      canceled_cents: null,
       attempted_at: null,
       unknown_since: null,
       threeds_token_hash: null,
