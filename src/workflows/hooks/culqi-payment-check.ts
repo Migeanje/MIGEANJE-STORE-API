@@ -31,6 +31,11 @@ const PROCESSABLE: string[] = [
   PaymentSessionStatus.PENDING_AUTHORIZATION,
 ]
 
+const AUTHORIZED: string[] = [
+  PaymentSessionStatus.AUTHORIZED,
+  PaymentSessionStatus.CAPTURED,
+]
+
 type Session = {
   provider_id?: string
   status?: string
@@ -97,7 +102,19 @@ export const assertCulqiSessionMatchesCart = (cart: CheckedCart): void => {
   }
 }
 
+const throwUnderReview = (): never => {
+  throw new MedusaError(
+    MedusaError.Types.NOT_ALLOWED,
+    "The payment of this cart is under review",
+  )
+}
+
 /**
+ * An authorized session without an order means an earlier completion failed
+ * after the charge, and its refund did not confirm either. Core would place an
+ * order on that payment without asking Culqi, and the money may already be
+ * back with the customer.
+ *
  * Also runs when a completed cart is completed again. A paid order passes, so
  * core returns that same order; an order without a payment (a crash between
  * the order and the authorization) is refused instead of reported as success.
@@ -106,7 +123,8 @@ export const checkCulqiPayment = async (
   cart: CheckedCart,
   query: Pick<RemoteQueryFunction, "graph">,
 ): Promise<void> => {
-  if (!culqiSessionOf(cart)) {
+  const session = culqiSessionOf(cart)
+  if (!session) {
     return
   }
   const {
@@ -117,6 +135,9 @@ export const checkCulqiPayment = async (
     filters: { cart_id: cart.id },
   })
   if (!link?.order_id) {
+    if (AUTHORIZED.includes(session.status as string)) {
+      throwUnderReview()
+    }
     assertCulqiSessionMatchesCart(cart)
     return
   }

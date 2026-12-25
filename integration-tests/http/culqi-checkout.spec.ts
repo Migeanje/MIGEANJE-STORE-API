@@ -493,6 +493,29 @@ medusaIntegrationTestRunner({
         expect(session.data.charge_id).not.toBe(culqi.refunds[0].body.charge_id)
       })
 
+      it("7b. never places an order on a charge the compensation refunded", async () => {
+        const checkout = await shop.start()
+        const orders = getContainer().resolve(Modules.ORDER)
+        const failure = jest
+          .spyOn(orders, "addOrderTransactions")
+          .mockRejectedValueOnce(new Error("forced"))
+        // Culqi refunds, but neither its answer nor the list arrives.
+        culqi.script("createRefund", "drop")
+        culqi.script(
+          "listRefunds",
+          "approve",
+          ...Array(12).fill({ status: 503 }),
+        )
+        await pay(checkout)
+        failure.mockRestore()
+        expect(culqi.charges[0].body.amount_refunded).toBe(CART_TOTAL_CENTS)
+
+        const again = await shop.complete(checkout)
+
+        expect(again.status).toBe(400)
+        expect(await orderIdsOf(checkout.cartId)).toEqual([])
+      })
+
       it("8. refuses to report success for an order whose authorization never finished", async () => {
         const checkout = await shop.start()
         await shop.sendClientData(checkout, { token_id: culqi.newToken() })
@@ -629,6 +652,22 @@ medusaIntegrationTestRunner({
 
           const above = await refund(paymentId, 0.01)
           expect(above.status).toBe(400)
+        })
+
+        it("never records a refund it did not send after concurrent refunds", async () => {
+          const { checkout, paymentId } = await paid()
+          culqi.script("createRefund", { delayMs: 1500 }, { delayMs: 2500 })
+          await Promise.all([refund(paymentId, 10), refund(paymentId, 10)])
+          expect((await refund(paymentId, 10)).status).toBe(200)
+
+          const [payment] = await paymentsOf(checkout)
+          const inMedusa = (payment.refunds ?? []).reduce(
+            (sum, item) => sum + Number(item.amount) * 100,
+            0,
+          )
+          expect(inMedusa).toBe(
+            culqi.refunds.reduce((sum, item) => sum + item.body.amount, 0),
+          )
         })
 
         it("refunds a canceled order at Culqi and shows it", async () => {

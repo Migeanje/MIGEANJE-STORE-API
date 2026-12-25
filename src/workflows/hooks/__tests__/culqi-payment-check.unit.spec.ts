@@ -136,6 +136,15 @@ describe("checkCulqiPayment", () => {
     ).resolves.toBeUndefined()
   })
 
+  it.each(["authorized", "captured"])(
+    "refuses an %s session that has no order",
+    async (status) => {
+      await expect(
+        checkCulqiPayment(cartWith({ session: { status } }), queryFor()),
+      ).rejects.toThrow(/under review/)
+    },
+  )
+
   it("lets a repeated completion of a paid order through", async () => {
     await expect(
       checkCulqiPayment(stale(), queryFor("order_1", [{ id: "pay_1" }])),

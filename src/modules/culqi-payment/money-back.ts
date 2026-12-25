@@ -14,6 +14,8 @@ import {
 import { ownedData, type RecordedRefund } from "./session"
 
 const BUDGET_MS = 15_000
+/** Far longer than Medusa takes to save what a refund returned. */
+const RECENT_MS = 10_000
 
 const fail = (message: string): never => {
   throw new MedusaError(MedusaError.Types.NOT_ALLOWED, message)
@@ -25,6 +27,45 @@ const unconfirmed = () =>
 const rejected = () => fail("Culqi rejected the refund")
 
 const tooMuch = () => fail("The refund is above what is left to refund")
+
+const busy = () =>
+  fail("Another refund of this charge is in progress: retry in a few seconds")
+
+/**
+ * One refund at a time per charge, in this process. Medusa hands each request
+ * its own copy of the payment data and saves whole copies, so an overlapping
+ * request would erase the other's record. The next refund would then take that
+ * one for a refund whose answer was lost, and send nothing.
+ */
+export class RefundGate {
+  private readonly running = new Set<string>()
+  private readonly recent = new Map<string, { at: number; ids: string[] }>()
+
+  async run(
+    chargeId: string,
+    recorded: RecordedRefund[],
+    action: () => Promise<Record<string, unknown>>,
+  ) {
+    const now = Date.now()
+    for (const [id, { at }] of this.recent) {
+      if (now - at > RECENT_MS) this.recent.delete(id)
+    }
+    const known = new Set(recorded.map((refund) => refund.id))
+    // A copy that lacks a refund just made was read before it was saved.
+    const stale = this.recent.get(chargeId)?.ids.some((id) => !known.has(id))
+    if (this.running.has(chargeId) || stale) return busy()
+
+    this.running.add(chargeId)
+    try {
+      const data = await action()
+      const ids = (ownedData(data).refunds ?? []).map((refund) => refund.id)
+      this.recent.set(chargeId, { at: Date.now(), ids })
+      return data
+    } finally {
+      this.running.delete(chargeId)
+    }
+  }
+}
 
 const sum = (refunds: { amount_cents: number }[]) =>
   refunds.reduce((total, refund) => total + refund.amount_cents, 0)
@@ -141,6 +182,7 @@ const settled = (
 
 export async function refund(
   client: CulqiClient,
+  gate: RefundGate,
   data: Record<string, unknown>,
   amountCents: number,
 ) {
@@ -163,8 +205,19 @@ export async function refund(
     return tooMuch()
   }
   if (!charge_id) return fail("There is no Culqi charge to refund")
+  return gate.run(charge_id, recorded, () =>
+    sendRefund(client, data, charge_id, recorded, amountCents),
+  )
+}
 
-  const state = await readState(client, charge_id, recorded)
+async function sendRefund(
+  client: CulqiClient,
+  data: Record<string, unknown>,
+  chargeId: string,
+  recorded: RecordedRefund[],
+  amountCents: number,
+) {
+  const state = await readState(client, chargeId, recorded)
   // A refund Culqi holds and we do not is one whose answer was lost.
   const lost = state.unrecorded.find((item) => item.amount === amountCents)
   if (lost) {
@@ -174,18 +227,31 @@ export async function refund(
   if (state.unlisted) return unconfirmed()
   const returned = taken([...state.known, ...state.unrecorded.map(record)])
   if (amountCents > state.charge.amount - returned) return tooMuch()
-  const sent = await send(client, charge_id, amountCents, state.seen)
+  const sent = await send(client, chargeId, amountCents, state.seen)
   return settled(data, state.charge, [...state.known, sent])
 }
 
 export async function cancel(
   client: CulqiClient,
+  gate: RefundGate,
   data: Record<string, unknown>,
 ) {
-  const { charge_id, refunds, canceled_cents } = ownedData(data)
+  const { charge_id, refunds } = ownedData(data)
   if (!charge_id) return data
+  const recorded = refunds ?? []
+  return gate.run(charge_id, recorded, () =>
+    sendCancel(client, data, charge_id, recorded),
+  )
+}
 
-  const state = await readState(client, charge_id, refunds ?? [])
+async function sendCancel(
+  client: CulqiClient,
+  data: Record<string, unknown>,
+  chargeId: string,
+  recorded: RecordedRefund[],
+) {
+  const { canceled_cents } = ownedData(data)
+  const state = await readState(client, chargeId, recorded)
   if (state.unlisted) return unconfirmed()
   if (state.unrecorded.some((item) => item.status === "unknown")) {
     return unconfirmed()
@@ -193,7 +259,7 @@ export async function cancel(
   const all = [...state.known, ...state.unrecorded.map(record)]
   const left = state.charge.amount - taken(all)
   if (left > 0) {
-    all.push(await send(client, charge_id, left, state.seen))
+    all.push(await send(client, chargeId, left, state.seen))
   }
   // What this cancel returned beyond the refunds already recorded.
   const covered = state.charge.amount - taken(state.known)

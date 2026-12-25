@@ -34,7 +34,7 @@ import {
   toChargeCentimos,
 } from "../../lib/culqi"
 import { authorize } from "./authorize"
-import { cancel, refund } from "./money-back"
+import { cancel, RefundGate, refund } from "./money-back"
 import { assertCulqiOptions, type CulqiProviderOptions } from "./options"
 import { ownedData, RESET } from "./session"
 import { logWebhook } from "./webhook"
@@ -66,6 +66,7 @@ export default class CulqiPaymentProviderService extends AbstractPaymentProvider
   private readonly logger_: Logger
   private readonly client_: CulqiClient
   private readonly yapeEnabled_: boolean
+  private readonly refundGate_ = new RefundGate()
 
   constructor(container: Dependencies, options: CulqiProviderOptions) {
     super(container as unknown as Record<string, unknown>, options)
@@ -151,14 +152,19 @@ export default class CulqiPaymentProviderService extends AbstractPaymentProvider
     amount,
   }: RefundPaymentInput): Promise<RefundPaymentOutput> {
     return {
-      data: await refund(this.client_, data ?? {}, toCentimos(amount)),
+      data: await refund(
+        this.client_,
+        this.refundGate_,
+        data ?? {},
+        toCentimos(amount),
+      ),
     }
   }
 
   async cancelPayment({
     data,
   }: CancelPaymentInput): Promise<CancelPaymentOutput> {
-    return { data: await cancel(this.client_, data ?? {}) }
+    return { data: await cancel(this.client_, this.refundGate_, data ?? {}) }
   }
 
   async deletePayment({

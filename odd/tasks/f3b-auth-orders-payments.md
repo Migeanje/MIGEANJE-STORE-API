@@ -88,11 +88,14 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P36 (T5 map) — The cart-completion lock is in memory, per process. Two API processes (a rolling deploy, or horizontal scaling) would share no lock. Before running more than one process, add the Redis locking module. Owner decision in F5, because completions would then stop when Redis is down.
 - P37 (T5b) — With Redis down, the attempt cap logs an error on every completion, but nothing alerts the owner after 5 minutes (ADR 0005 decision 4). Wire it to the Telegram channel in T6, with P13.
 - P38 (T5c) — Double-charge paths that code alone cannot close; all need the sandbox or an owner decision before live keys: (a) a retry before Culqi lists the first charge, when the process died or the session was replaced, so no `unknown` state exists (S5); (b) two API processes (P36); (c) a customer who starts a new cart after an `unknown` outcome, because it has another payment collection (the daily report lists the first charge as `orphan`); (d) Culqi omitting `metadata` in both the list and the detail; (e) clock skew above 5 minutes.
-- P39 (T5c) — Two equal admin refunds sent at the same instant can leave two refunds in Medusa and one at Culqi. Money is never returned twice; the books would disagree.
+- P39 (T5c, T5 verifier) — Overlapping refunds of one charge are refused with "retry in a few seconds" (L47), but only within one process. With two API processes they could again leave Medusa showing a refund Culqi never made. Merge with P36.
 - P40 (T5c) — A cart whose collection has more than 500 newer Culqi charges cannot be charged (page limit), and a first charge for another amount keeps that cart `unknown` until it is refunded.
 - P41 (T5, sandbox) — S5, S6, S8, S9, S12, S14 and the rest of S3 need Culqi test keys. The ordered checklist is in ADR 0005, "Amendments from F3b". No live keys before its first item passes.
 - P42 (T5d, F4) — The storefront must read the payment session after a 400 from `complete`, and send `client_data` again after an `error`. `GET /store/carts/:id` still returns `data.client` with the spent token and the email.
 - P43 (T5d) — A process that dies between the charge and the payment record leaves an order without payment and a charged customer. Completing again answers 400 (D-g). The owner settles it by hand from the daily report (T6 must list it).
+- P44 (T5 verifier) — When a completion fails after the charge and its refund cannot be confirmed, the cart stays blocked with "The payment of this cart is under review". The owner checks the charge in the CulqiPanel; the daily report must list it (T6, with P43).
+- P45 (T5 verifier, advisories) — A session replaced while its charge is in flight answers 404, and the customer sees two charges, one of them refunded. `/store/carts/<id>%00/complete` answers 500 (merge with P28). On a replaced session, a failed lookup says `try_again` although an earlier attempt may have charged.
+- P46 (T5 verifier) — One HTTP run failed in `auth-throttle.spec.ts` because the test database was still in use ("está siendo utilizada por otros usuarios"); alone it passed 15/15. Test-runner flake; watch it in CI.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -397,3 +400,11 @@ Findings that appear after a slice's single review round (plus one correction) l
     - a cancel now records `canceled_cents`, so only the refund that follows it is covered.
   - **T5e:** ADR 0005 gains "Amendments from F3b" with the sandbox checklist (P41).
   - **Risk:** items 1 and 3.
+- L47 (2026-12-25) — Independent verifier (odd-verify) on `7416928`: two blockers, both in how Medusa records refunds. No probe left a customer with two unrefunded charges.
+  - **Gates:** lint 0, typecheck 0, unit 850, module 138, HTTP 235/236 (P46).
+  - **Passed:** M10–M13, M16, M18, M23, and M14 for amount, currency and email. Nothing deferred by ADR 0009 was built.
+  - **B1:** a completion that fails after the charge, with a refund whose answer and re-read are both lost, left an authorized session. Completing again placed an order on money already returned. Fix: the `validate` hook refuses an authorized session that has no order (P44).
+  - **B2:** two refunds of one charge at the same moment overwrote each other's record, and a later one was recorded without being sent. Fix: `RefundGate` runs one refund at a time per charge and refuses a request whose copy of the payment data lacks a refund made in the last 10 seconds.
+  - **RED → GREEN:** checkout `7b` (Expected 400, Received 200) and concurrent refunds (Expected 2000, Received 3000), plus 1 provider unit test; now provider and hook unit 110, `culqi-checkout.spec.ts` 23/23, lint 0, typecheck 0.
+  - **Native review** of the whole slice (`a851a4f..7416928`, 6,516 lines, owner granted): stopped with `lens_context_budget_exceeded`, and no authority was created. The slice is reviewed in parts, on the corrected code.
+  - **Risk:** item 1.

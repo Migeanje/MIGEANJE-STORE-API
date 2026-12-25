@@ -127,6 +127,42 @@ describe("refundPayment", () => {
     expect(posts()).toHaveLength(0)
   })
 
+  // Medusa hands each request its own copy of the payment data and saves
+  // whole copies, so an overlapping request would erase the other's record.
+  it("refuses a refund that overlaps another of the same charge", async () => {
+    const p = await captured()
+    const stale = p.payment.data
+    h.culqi.script("createRefund", { delayMs: 200 })
+    const first = p.refund(10)
+    await expect(p.refund(20)).rejects.toThrow(/in progress/i)
+    await first
+
+    // Read before the first one was saved, sent after it finished.
+    const fresh = p.payment.data
+    p.payment.data = stale
+    await expect(p.refund(10)).rejects.toThrow(/in progress/i)
+
+    p.payment.data = fresh
+    const data = await p.refund(10)
+    expect(data.refunds).toHaveLength(2)
+    expect(returned()).toBe(2000)
+  })
+
+  it("adopts a refund that Medusa failed to save, once it is not recent", async () => {
+    const p = await captured()
+    const unsaved = p.payment.data
+    await p.refund(30)
+    p.payment.data = unsaved
+    const now = Date.now()
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now + 60_000)
+    try {
+      expect((await p.refund(30)).refunds).toHaveLength(1)
+    } finally {
+      clock.mockRestore()
+    }
+    expect(posts()).toHaveLength(1)
+  })
+
   // Medusa's own check lets a rounding difference of a céntimo through.
   it("asks Culqi nothing for more than what is left", async () => {
     const p = await captured()
@@ -176,24 +212,15 @@ describe("cancelPayment", () => {
     expect(data.charge_id).toBeNull()
   })
 
-  it.each([
-    ["stored", true],
-    ["discarded", false],
-  ])(
-    "followed by a refund returns the money once (cancel data %s)",
-    async (_name, stored) => {
-      const p = await captured()
-      const before = p.payment.data
-      await p.cancel()
-      if (!stored) p.payment.data = before
+  it("followed by a refund returns the money once", async () => {
+    const p = await captured()
+    await p.cancel()
+    const data = await p.refund(100)
 
-      const data = await p.refund(100)
-
-      expect(posts()).toHaveLength(1)
-      expect(returned()).toBe(10000)
-      expect(data.refunds).toHaveLength(1)
-    },
-  )
+    expect(posts()).toHaveLength(1)
+    expect(returned()).toBe(10000)
+    expect(data.refunds).toHaveLength(1)
+  })
 
   it("covers the refund of its own amount only once", async () => {
     const p = await captured()
