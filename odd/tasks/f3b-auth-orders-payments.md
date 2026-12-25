@@ -11,9 +11,11 @@
 - S2 — "Auth según ADRs 0004 y 0009, con sus spikes, y el middleware que protege la consulta de pedidos."
 - S3 — "Clientes y el link de favoritos (destraba el paso 29 del seed), con el cliente demo verificado."
 - S4 — "Pedidos: número MG-YYYY-NNNNNN y la proyección de estados (ADR 0003)."
-- S5 — "Proveedor Culqi (pp_culqi_culqi) en la región Perú con las claves de prueba de mi .env, más los spikes S1–S14 según lo que dejó el ADR 0009, y el reporte diario de pagos a Telegram (#pagos)."
+- S5 — Rewritten on 2026-12-25 (L40). "Proveedor Culqi (pp_culqi_culqi) en la región Perú con las claves de prueba de mi .env, con las guardias que el ADR 0009 dejó como MVP (M10–M14, M16, M18 solo log, M19, M23; M17 solo si falla el spike S1) y los spikes S1–S14 según lo que dejó el ADR 0009. La protección contra cobros dobles no se negocia. Yape queda apagado (yapeEnabled false)."
+  - Correction in the same request, which wins over "con las claves de prueba de mi .env": "Todavía no tengo las llaves de prueba de Culqi (no pude crear la cuenta sin una URL publicada; pedí el ambiente de pruebas a soporte). Construye el proveedor contra un cliente HTTP simulado que siga la API oficial, y deja como pendientes los spikes que necesitan el sandbox real."
+- S8 — "Reporte diario de pagos a las 09:00 de Lima al canal #pagos de Telegram, directo por el Bot API, sin n8n (M20, M21 y M33)."
 - S6 — Way of working: "UNA porción a la vez (rama desde main → PR → yo mergeo con squash → la siguiente rama sale del main actualizado), nada de PRs apilados. Conventional Commits, sin atribución de IA, test-first en todo lo que toca dinero o seguridad. Máximo una ronda de revisión (más una corrección) por porción."
-- S7 — Close: "Al cerrar, guarda en Engram un resumen de cierre de F3b con el formato de la #602 y dime su número."
+- S7 — Close: "Al cerrar, guarda en Engram un resumen de cierre de F3b completa con el formato de la #602 y dime su número."
 
 ## Tasks
 
@@ -36,8 +38,8 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T4a — Pure ADR 0003 projection in `src/lib/order-status.ts`: status, timeline and refunds. A procurement-items seam stays empty until F3c. Route: delegated (odd-worker). Commit `33f755e`.
   - [x] T4b — Loader and tracking: Query fields, core-flows `getLastPaymentStatus` and `getLastFulfillmentStatus`, then T4a. Extends `POST /store/order-tracking` with `status`, `timeline` and `refunds`. Route: delegated, after T4a. Commit `d6ac085`.
   - [x] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder. Commit `c56cf68`.
-- [ ] T5 — S5. Slice Culqi provider: `pp_culqi_culqi` on region Perú with test keys, guards M11–M14, M16, M19, M23, webhook log-only (M18), spikes S1–S14 per ADR 0009. Route: to be decided.
-- [ ] T6 — S5. Slice daily payment report (M20, M21) to the Telegram `#pagos` channel. Route: to be decided.
+- [ ] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false); M17 only if spike S1 fails. Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. Route: to be decided from the L40 maps.
+- [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Route: to be decided.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
 
 ## Pending (R14)
@@ -314,3 +316,20 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Other fixes:** the summary reuses `view.number`. The P33 regression tests were added; they pass on the existing behavior.
   - **RED → GREEN:** the lookup reverted gave 4/34 failing → 34/34. Unit `src/lib src/api` 273; order-views 10; order-status 10; lint 0; typecheck 0.
 - L39 (2026-12-11) — Second native review of T4, on its correction `c9f1014..HEAD` (owner granted as an extra round): approved and acknowledged. The test-assertion and cast suggestions → P35. PR #15 CI: pass.
+- L40 (2026-12-25) — F3b part 2 starts in a new conversation. The owner squash-merged PR #15 (`58b92b3`). Slice `feat/f3b-culqi` branches from the updated `origin/main` and carries the pending commit `31f64f5` (P35, L39), as the owner asked. Original request, verbatim:
+
+  > Esta conversación es F3b parte 2: pagos. La parte 1 ya está en main: Redis (#12), auth (#13), favoritos (#14) y pedidos (#15). Verifica todo lo de Medusa y Culqi en su documentación oficial, sin depender de tu memoria.
+  >
+  > Antes de empezar: el commit local 31f64f5 de la rama feat/f3b-orders (nota P35 y entrada L39 del log) no llegó a main. Pásalo a la primera rama de esta parte.
+  >
+  > Entregables, en este orden:
+  > 5. Proveedor Culqi (pp_culqi_culqi) en la región Perú con las claves de prueba de mi .env, con las guardias que el ADR 0009 dejó como MVP (M10–M14, M16, M18 solo log, M19, M23; M17 solo si falla el spike S1) y los spikes S1–S14 según lo que dejó el ADR 0009. La protección contra cobros dobles no se negocia. Yape queda apagado (yapeEnabled false).
+  > 6. Reporte diario de pagos a las 09:00 de Lima al canal #pagos de Telegram, directo por el Bot API, sin n8n (M20, M21 y M33).
+  > 7. Al cerrar, guarda en Engram un resumen de cierre de F3b completa con el formato de la #602 y dime su número.
+  >
+  > Forma de trabajo: UNA porción a la vez (rama desde main → PR → yo mergeo con squash → la siguiente rama sale del main actualizado), nada de PRs apilados. Conventional Commits, sin atribución de IA, test-first en todo lo que toca dinero o seguridad. Máximo una ronda de revisión (más una corrección) por porción. Usa los subagentes de Gentle AI todo lo posible: odd-explorer para investigar, odd-worker para escribir y odd-verify como verificador independiente.
+  >
+  > Todavía no tengo las llaves de prueba de Culqi (no pude crear la cuenta sin una URL publicada; pedí el ambiente de pruebas a soporte). Construye el proveedor contra un cliente HTTP simulado que siga la API oficial, y deja como pendientes los spikes que necesitan el sandbox real.
+
+  Two odd-explorers launched in parallel: Medusa payment internals (spikes S1, S2, S4, S7, S11, S13) and the official Culqi API contract (the simulated client's source).
+- L41 (2026-12-25) — Native review of the L40 tracking change (owner granted): approved, lineage `review-0efaffb0c67b8806`, acknowledged. Its valid warnings (T5 and T6 did not match the rewritten S5 and S8) are fixed in those two lines.
