@@ -6,6 +6,37 @@
 - Deciders: Owner
 - Related: Engram #118 (R1, R2, R10), #121, #107 (section 3, checkout and orders), #30; [ADR 0001](0001-money-representation.md); [ADR 0003](0003-order-status-projection.md); [order state machine](../state-machines/order.md)
 
+## Amendments from F3b (2026-12-25)
+
+Built and tested against a simulated Culqi server that follows the official API. No sandbox keys existed yet. Where this section and the decisions below differ, this section wins.
+
+| Decision | What changed | Why |
+|---|---|---|
+| 4 | `complete` answers HTTP 400 `not_allowed` for a decline, REVIEW and an unknown outcome alike, not a 200 cart. The storefront reads the payment session (`charge_status`, `decline_reason`) to tell them apart | Observed in Medusa 2.22.7 (S2) |
+| 4 | After an `error`, the storefront must send `client_data` again before completing. Completing at once answers 400 `invalid_data` | Medusa does not process a session in `error` |
+| 4, 8 | The charge metadata carries `medusa_payment_collection_id` instead of `medusa_cart_id`. A middleware sets it on the session from the route path and drops any `data` the caller sent | No provider method receives the cart id (S4). The collection survives when Medusa replaces a session |
+| 6 | No capture subscriber (M17) | Medusa records the capture when `authorizePayment` returns `captured` (S1) |
+| 8 | The lookup lists every recent charge and recognises ours by metadata. It sends no email, amount or date filter | Culqi does not document the date unit, and a customer may correct their email between attempts |
+| 8 | The lookup reaches back to the creation of the payment collection, not 20 minutes | The automated job that needed the 20-minute limit is deferred (ADR 0009, M20) |
+| 8 | During the 2 minutes after an unanswered charge, an empty lookup does not allow another charge | How soon Culqi lists a charge is unknown (S5) |
+| 8, 11 | Refunds are read from `GET /v2/refunds`, which documents each refund's `charge_id`, besides `amount_refunded` | Covers S12 and S13 without relying on `data.refunds` alone |
+| 9 | Session data adds `payment_collection_id`, `denied_charge_ids`, `attempted_at`, `unknown_since`, `canceled_cents` and two sha256 digests for 3DS. `charge_status` starts as `null`, not `none` | Needed by the rules above |
+| 11 | Before sending a refund, the provider reads the charge's refunds. One with the same amount that Medusa never recorded is adopted instead of sent again | The answer to a refund can be lost |
+| 11, 12 | A failed completion runs `cancelPayment` and then `refundPayment`. The second one claims the money the first returned and sends nothing | Observed in Medusa 2.22.7 |
+| 11 | The reason is always `solicitud_comprador` | The refund reason does not reach the provider (S7) |
+
+**Spikes.** Answered: S1, S2, S4, S7, S10, S11, S13. From documentation only: most of S3 (the script is `https://3ds.culqi.com`, and the result arrives as a `message` event). S5, S6, S8, S9, S12 and S14 wait for the sandbox.
+
+**To check in the sandbox before live keys**, in this order:
+
+1. `metadata` comes back intact in `GET /v2/charges` and `GET /v2/charges/{id}`. The double-charge protection rests on it.
+2. How soon a new charge or refund is listed (S5).
+3. The shape of a denied charge in the list, and what the `after` cursor means.
+4. Refund `status` values and casing, how the charge object shows refunds (S12), and what an over-refund answers.
+5. 3DS: REVIEW followed by the same token, the result shape, whether the Custom Checkout runs it by itself, and the documented `totalAmount` range of 300 to 999900, which may leave out totals under S/ 3 or above S/ 9,999.
+6. A used token is refused.
+7. The email length limit (S9), rate limits (S14), webhook retries (S6) and voiding an uncaptured charge (S8).
+
 ## Context
 
 **The F1 storefront**

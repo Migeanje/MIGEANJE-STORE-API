@@ -42,8 +42,8 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T5a — Culqi core in `src/lib/culqi` (no Medusa imports): HTTP client, céntimos converter, answer classifier, decline map, charge and refund lookup; plus the simulated Culqi server for tests. Route: delegated (Writer trigger (a): parallel with T5b). Evidence: L43.
   - [x] T5b — Checkout guards: attempt cap (M13), payment-session binding, `validate` hook (M14). Route: delegated (as T5a). Evidence: L44.
   - [x] T5c — Provider `pp_culqi_culqi` (M10–M12, M16, M18, M19, M23), its config, and region Perú in the seed and `seed-check`. Route: delegated, after T5a. Evidence: L45.
-  - [ ] T5d — Cart checkout tests against the simulated server, and the runtime spikes marked in L42. Route: delegated, after T5b and T5c.
-  - [ ] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
+  - [x] T5d — Cart checkout tests against the simulated server, and the runtime spikes marked in L42. Route: delegated, after T5b and T5c. Evidence: L46.
+  - [x] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
 - [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Route: to be decided.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
 
@@ -90,6 +90,9 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P38 (T5c) — Double-charge paths that code alone cannot close; all need the sandbox or an owner decision before live keys: (a) a retry before Culqi lists the first charge, when the process died or the session was replaced, so no `unknown` state exists (S5); (b) two API processes (P36); (c) a customer who starts a new cart after an `unknown` outcome, because it has another payment collection (the daily report lists the first charge as `orphan`); (d) Culqi omitting `metadata` in both the list and the detail; (e) clock skew above 5 minutes.
 - P39 (T5c) — Two equal admin refunds sent at the same instant can leave two refunds in Medusa and one at Culqi. Money is never returned twice; the books would disagree.
 - P40 (T5c) — A cart whose collection has more than 500 newer Culqi charges cannot be charged (page limit), and a first charge for another amount keeps that cart `unknown` until it is refunded.
+- P41 (T5, sandbox) — S5, S6, S8, S9, S12, S14 and the rest of S3 need Culqi test keys. The ordered checklist is in ADR 0005, "Amendments from F3b". No live keys before its first item passes.
+- P42 (T5d, F4) — The storefront must read the payment session after a 400 from `complete`, and send `client_data` again after an `error`. `GET /store/carts/:id` still returns `data.client` with the spent token and the email.
+- P43 (T5d) — A process that dies between the charge and the payment record leaves an order without payment and a charged customer. Completing again answers 400 (D-g). The owner settles it by hand from the daily report (T6 must list it).
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -384,3 +387,13 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Seed:** region Perú gets `pp_culqi_culqi` when it is registered. `seed-check` fails if the region has any other payment provider, because `pp_system_default` completes orders without charging.
   - **RED → GREEN:** provider 62/69 failing on stubs → 80/80 after the follow-up; config 12 failing → 44/44; seed-all 4 failing → 9/9. Also culqi core 161, scripts 81, seed-demo 16.
   - **Risk:** items 1, 2 and 5.
+- L46 (2026-12-25) — T5d done (odd-worker), with a correction by the parent; T5e done.
+  - **`integration-tests/http/culqi-checkout.spec.ts`:** 21 tests over HTTP and a real database, against the simulated server: success, S2, decline then a new token, 3DS, lost answer (with and without a cart total change), concurrent and repeated completions, failure after the charge, crash before the payment record, planted fields, admin refunds, cancel, forged webhook, attempt cap, Yape. No tested path charged twice.
+  - **The tests can fail:** with the lookup forced to find nothing, the total-change case posted 2 charges; with the cart lock bypassed, two completions posted 2 charge requests in 2 of 4 runs; with refunded charges treated as live, the refunded charge was adopted.
+  - **Defects found in `refund()` and fixed inline, test-first** (4 unit tests RED → GREEN):
+    - an amount one céntimo above what was left reached Culqi;
+    - a refund after everything was returned was recorded as done, with nothing sent;
+    - the same false success when a `Pendiente` refund had later been rejected;
+    - a cancel now records `canceled_cents`, so only the refund that follows it is covered.
+  - **T5e:** ADR 0005 gains "Amendments from F3b" with the sandbox checklist (P41).
+  - **Risk:** items 1 and 3.
