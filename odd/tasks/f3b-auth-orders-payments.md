@@ -40,7 +40,7 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder. Commit `c56cf68`.
 - [ ] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false). Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. M17 is not needed (S1 holds, L42). Design: L42. Units:
   - [x] T5a — Culqi core in `src/lib/culqi` (no Medusa imports): HTTP client, céntimos converter, answer classifier, decline map, charge and refund lookup; plus the simulated Culqi server for tests. Route: delegated (Writer trigger (a): parallel with T5b). Evidence: L43.
-  - [ ] T5b — Checkout guards: attempt cap (M13), payment-session binding, `validate` hook (M14). Route: delegated (as T5a).
+  - [x] T5b — Checkout guards: attempt cap (M13), payment-session binding, `validate` hook (M14). Route: delegated (as T5a). Evidence: L44.
   - [ ] T5c — Provider `pp_culqi_culqi` (M10–M12, M16, M18, M19, M23), its config, and region Perú in the seed and `seed-check`. Route: delegated, after T5a.
   - [ ] T5d — Cart checkout tests against the simulated server, and the runtime spikes marked in L42. Route: delegated, after T5b and T5c.
   - [ ] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
@@ -86,6 +86,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P34 (T4 review, R2-002) — `buildOrderView` casts a partial object to `OrderDetailDTO` to call the core-flows status helpers. A Medusa upgrade that reads a new field would fail silently. Tie the cast to `ORDER_VIEW_FIELDS`, or test the helpers on a full order.
 - P35 (T4 correction review, R2-001/R3-001/R2-002) — In `order-views.unit.spec.ts` (~171–185), `expect(calls).toHaveLength(calls.length ? 1 : 0)` is tautological; assert exactly one light read per case. The two casts in `confirmation-lookup.ts` are not tied to `CREDENTIAL_FIELDS`.
 - P36 (T5 map) — The cart-completion lock is in memory, per process. Two API processes (a rolling deploy, or horizontal scaling) would share no lock. Before running more than one process, add the Redis locking module. Owner decision in F5, because completions would then stop when Redis is down.
+- P37 (T5b) — With Redis down, the attempt cap logs an error on every completion, but nothing alerts the owner after 5 minutes (ADR 0005 decision 4). Wire it to the Telegram channel in T6, with P13.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -365,3 +366,10 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **RED → GREEN:** first round, missing modules → 147; second round, each case failed on its assertion → 159/159. Biome clean on its paths.
   - **To check in the sandbox:** the list or the charge detail returns `metadata` intact; the shape of a denied charge in the list; what `after` means; the case and values of refund statuses; how soon a new charge or refund is listed (S5).
   - **Risk:** items 1 and 2.
+- L44 (2026-12-25) — T5b done (odd-worker); the parent read the three source files.
+  - **Attempt cap (M13):** `capCartCompletion` on `POST /store/carts/:id/complete`, 10 per cart and 30 per IP per hour through the atomic `reserve`. It answers 429 with the ADR 0005 copy, and fails open with an error log when Redis is down (P37).
+  - **Binding (D-a):** core's create-session handler reads `req.body`, not `req.validatedBody`; the middleware replaces `data` in both, after core's validation.
+  - **`validate` hook (M14, D-g):** the amount, currency, collection and email must match the cart. A mismatch, or a repeated completion of an unpaid order, answers 400 `not_allowed`. F3c adds its availability check to the same handler (`src/workflows/hooks/complete-cart-validate.ts`).
+  - **RED → GREEN:** middleware unit 8/9 failing → 9; hook unit 18/23 failing → 23; HTTP `checkout-guards.spec.ts` 9/11 failing → 11/11. Also auth-throttle and route-bypass 58; unit 832.
+  - **Left for T5d:** the real provider writing those keys, a real crash between the order and the authorization, and S2.
+  - **Risk:** items 2, 3 and 4.
