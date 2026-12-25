@@ -10,6 +10,19 @@ export type ChargeFailure = {
 // Culqi sends the code as free text: only a plain token is logged.
 const CODE = /^[a-z0-9_]{1,64}$/
 
+/** Which charge may still hold money that a refund or cancel left there. */
+export function logRefundFailure(
+  logger: Pick<Logger, "error">,
+  failure: {
+    operation: "refund" | "cancel"
+    charge_id?: string | null
+    amount_cents?: number
+    reason: string
+  },
+): void {
+  logger.error(`culqi_refund_failed ${JSON.stringify(failure)}`)
+}
+
 /** The one structured line for a charge that did not succeed (decision 9). */
 export function logChargeFailure(
   logger: Pick<Logger, "warn">,

@@ -1,4 +1,4 @@
-import type { RemoteQueryFunction } from "@medusajs/framework/types"
+import type { Logger, RemoteQueryFunction } from "@medusajs/framework/types"
 import {
   BigNumber,
   MathBN,
@@ -122,6 +122,7 @@ const throwUnderReview = (): never => {
 export const checkCulqiPayment = async (
   cart: CheckedCart,
   query: Pick<RemoteQueryFunction, "graph">,
+  logger?: Pick<Logger, "error">,
 ): Promise<void> => {
   const session = culqiSessionOf(cart)
   if (!session) {
@@ -136,6 +137,13 @@ export const checkCulqiPayment = async (
   })
   if (!link?.order_id) {
     if (AUTHORIZED.includes(session.status as string)) {
+      // The owner settles it by hand: say which payment.
+      logger?.error(
+        `culqi_payment_under_review ${JSON.stringify({
+          cart_id: cart.id,
+          payment_collection_id: cart.payment_collection?.id,
+        })}`,
+      )
       throwUnderReview()
     }
     assertCulqiSessionMatchesCart(cart)

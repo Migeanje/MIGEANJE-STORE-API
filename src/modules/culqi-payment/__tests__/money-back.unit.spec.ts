@@ -257,6 +257,34 @@ describe("cancelPayment", () => {
     expect(posts()).toHaveLength(1)
   })
 
+  // Medusa cancels the order even when this fails: it must not give up.
+  it("returns the rest although its copy lacks a refund seconds later", async () => {
+    const p = await captured()
+    const unsaved = p.payment.data
+    await p.refund(10)
+    p.payment.data = unsaved
+    const now = Date.now()
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now + 5_000)
+    try {
+      expect((await p.cancel()).refunds).toHaveLength(2)
+    } finally {
+      clock.mockRestore()
+    }
+    expect(returned()).toBe(10000)
+  })
+
+  it.each(["refund", "cancel"] as const)(
+    "logs which charge a failed %s left unreturned",
+    async (method) => {
+      const p = await captured()
+      h.culqi.script("getCharge", { status: 500 })
+      await expect(p[method](30)).rejects.toThrow()
+      const line = h.logs.find((log) => log.startsWith("culqi_refund_failed"))
+      expect(line).toContain(p.chargeId)
+      expect(line).toContain("unreadable")
+    },
+  )
+
   it("after a full refund sends nothing", async () => {
     const p = await captured()
     await p.refund(100)

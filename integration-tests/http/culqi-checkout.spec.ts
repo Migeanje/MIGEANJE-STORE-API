@@ -513,6 +513,8 @@ medusaIntegrationTestRunner({
         const again = await shop.complete(checkout)
 
         expect(again.status).toBe(400)
+        expect(again.data.message).toMatch(/under review/)
+        expect(culqi.chargePosts()).toBe(1)
         expect(await orderIdsOf(checkout.cartId)).toEqual([])
       })
 

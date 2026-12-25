@@ -139,9 +139,19 @@ describe("checkCulqiPayment", () => {
   it.each(["authorized", "captured"])(
     "refuses an %s session that has no order",
     async (status) => {
+      const logger = { error: jest.fn() }
       await expect(
-        checkCulqiPayment(cartWith({ session: { status } }), queryFor()),
+        checkCulqiPayment(
+          cartWith({ session: { status } }),
+          queryFor(),
+          logger,
+        ),
       ).rejects.toThrow(/under review/)
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /^culqi_payment_under_review .*cart_1.*pay_col_1/,
+        ),
+      )
     },
   )
 

@@ -97,6 +97,11 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P45 (T5 verifier, advisories) — A session replaced while its charge is in flight answers 404, and the customer sees two charges, one of them refunded. `/store/carts/<id>%00/complete` answers 500 (merge with P28). On a replaced session, a failed lookup says `try_again` although an earlier attempt may have charged.
 - P46 (T5 verifier) — One HTTP run failed in `auth-throttle.spec.ts` because the test database was still in use ("está siendo utilizada por otros usuarios"); alone it passed 15/15. Test-runner flake; watch it in CI.
 - P47 (T5 verifier) — A refund and an order cancel sent at the same instant can end with the order canceled and only the partial refund returned (10.00 of 129.90). Medusa's own check refuses the cancel's refund ("You cannot refund more than what is captured on the payment") and cancels anyway; it happens without our code. From 30 ms apart, everything is returned. The daily report could list canceled orders whose charge is not fully refunded (T6).
+- P48 (T5 guards review, R4-002/R3-001) — A cart total with a fraction of a céntimo (for example a 15% promotion on 118.10 gives 100.385) cannot be paid: ADR 0001 is strict and the check refuses it. No promotion exists today. Decide the rounding before the first percentage promotion.
+- P49 (T5 core review, R4-001/R4-002) — The charge lookup reads the whole store's recent charges: more than 500 of them (card testing), or a Culqi list without `metadata`, would stop checkout. It fails closed. Re-check with the sandbox (P41) and real volume; related to P40.
+- P50 (T5 core review, R4-003) — An answer that is not JSON loses its HTTP status, so the log cannot tell a firewall page from a garbled answer.
+- P51 (T5 provider review, R3-001) — A cancel whose refund is `Pendiente` and is later rejected still covers the refund that follows it. The daily report lists refunds that are not `Completa` (T6).
+- P52 (T5 checkout review, R3-001/R3-002/R2-002/R2-003) — Test quality in `culqi-checkout.spec.ts`: the concurrent-completion test catches a missing cart lock only in about half the runs; two waits have no deadline; an unexplained 12; the refund sum is written twice.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -415,3 +420,14 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **RED → GREEN:** 3 provider unit tests and 2 checkout tests → provider unit 88/88, `culqi-checkout.spec.ts` 24/24, lint 0, typecheck 0.
   - **Risk:** items 1 and 4.
 - L49 (2026-12-25) — Last recheck (odd-verify) on `aa0efc6`: R1 and B2 closed, no regression, no blocker. Lint 0, typecheck 0, unit 856, HTTP 20 suites / 239. One residual case in Medusa itself → P47. The native review runs in four parts by path (core, provider, guards with config and seed, checkout tests with docs), each on the final code in its own detached worktree.
+- L50 (2026-12-25) — Native review of T5 in four parts (owner granted each): all approved and acknowledged, no blocking finding. Lineages: core `review-22e8f710a75fc754`, provider `review-d869037a0b5577f3`, guards `review-e88fba0b8474f7b6`, checkout `review-a2782a616c56bf90`.
+  - **The slice's one bounded correction** (parent, test-first, 8 tests RED → GREEN):
+    - a session replaced within 2 minutes of an unanswered charge no longer charges again before Culqi lists the first one; the provider remembers it per payment collection, in memory (narrows P38 a to a process that dies);
+    - a cancel is never refused by the refund queue;
+    - failed refunds and cancels log `culqi_refund_failed` with the charge id, and a payment under review logs `culqi_payment_under_review` with the cart id;
+    - a failed lookup during 3DS keeps the customer's authentication;
+    - `getPaymentStatus` no longer reports an `unknown` session as captured;
+    - tests for the two untested paging guards, and steadier client timeouts;
+    - two missing rows in the ADR 0005 amendments.
+  - The rest → P48–P52.
+  - **Risk:** items 1 and 4.

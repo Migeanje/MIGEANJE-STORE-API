@@ -32,6 +32,12 @@ const earliest = (...times: (number | undefined)[]) => {
 
 export type AuthorizeDeps = {
   client: CulqiClient
+  /**
+   * When a charge with no known outcome was last sent, per payment collection.
+   * It outlives a replaced session, which starts with clean data; not the
+   * process.
+   */
+  unanswered: Map<string, number>
   logger: Pick<Logger, "warn">
   yapeEnabled: boolean
 }
@@ -62,7 +68,7 @@ const NOT_WAITING = {
 } satisfies OwnedData
 
 export async function authorize(
-  { client, logger, yapeEnabled }: AuthorizeDeps,
+  { client, logger, yapeEnabled, unanswered }: AuthorizeDeps,
   input: Record<string, unknown> | undefined,
   sessionId: string,
 ): Promise<Authorization> {
@@ -147,6 +153,10 @@ export async function authorize(
       session_id: sessionId,
       type: `lookup_${found.reason}`,
     })
+    // The customer's authentication is still good: do not ask for it again.
+    if (data.charge_status === "requires_3ds") {
+      return end("requires_more", { decline_reason: "try_again" })
+    }
     return refuse()
   }
   if (found.kind === "unknown") {
@@ -157,13 +167,15 @@ export async function authorize(
     // Remember how far back its charge may be, or the window would lose it.
     return unknown({ unknown_since: since ?? Date.now() - LOOKUP_WINDOW_MS })
   }
-  const attemptedAt = data.attempted_at ?? undefined
-  if (
-    wasUnknown &&
-    attemptedAt !== undefined &&
-    Date.now() - attemptedAt < UNTRUSTED_EMPTY_MS
-  ) {
-    return unknown()
+  const attemptedAt = Math.max(
+    (wasUnknown && data.attempted_at) || 0,
+    unanswered.get(paymentCollectionId) ?? 0,
+  )
+  if (Date.now() - attemptedAt < UNTRUSTED_EMPTY_MS) {
+    return unknown({
+      attempted_at: attemptedAt,
+      unknown_since: Math.min(since ?? attemptedAt, attemptedAt),
+    })
   }
 
   // 3DS data survives later client updates: send it only for the waiting token.
@@ -177,6 +189,10 @@ export async function authorize(
       : undefined
 
   const sentAt = Date.now()
+  for (const [id, at] of unanswered) {
+    if (sentAt - at >= UNTRUSTED_EMPTY_MS) unanswered.delete(id)
+  }
+  unanswered.set(paymentCollectionId, sentAt)
   const outcome = classifyChargeAnswer(
     await client.createCharge({
       amountCents,
@@ -192,6 +208,7 @@ export async function authorize(
       authentication3DS: authentication,
     }),
   )
+  if (outcome.kind !== "ambiguous") unanswered.delete(paymentCollectionId)
   const attempt = { attempted_at: sentAt, unknown_since: since ?? sentAt }
 
   switch (outcome.kind) {

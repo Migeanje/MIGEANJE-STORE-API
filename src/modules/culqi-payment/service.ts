@@ -34,6 +34,7 @@ import {
   toChargeCentimos,
 } from "../../lib/culqi"
 import { authorize } from "./authorize"
+import { logRefundFailure } from "./log"
 import { cancel, RefundGate, refund } from "./money-back"
 import { assertCulqiOptions, type CulqiProviderOptions } from "./options"
 import { ownedData, RESET } from "./session"
@@ -67,6 +68,7 @@ export default class CulqiPaymentProviderService extends AbstractPaymentProvider
   private readonly client_: CulqiClient
   private readonly yapeEnabled_: boolean
   private readonly refundGate_ = new RefundGate()
+  private readonly unanswered_ = new Map<string, number>()
 
   constructor(container: Dependencies, options: CulqiProviderOptions) {
     super(container as unknown as Record<string, unknown>, options)
@@ -128,6 +130,7 @@ export default class CulqiPaymentProviderService extends AbstractPaymentProvider
         client: this.client_,
         logger: this.logger_,
         yapeEnabled: this.yapeEnabled_,
+        unanswered: this.unanswered_,
       },
       data,
       context?.idempotency_key ?? "",
@@ -151,12 +154,10 @@ export default class CulqiPaymentProviderService extends AbstractPaymentProvider
     data,
     amount,
   }: RefundPaymentInput): Promise<RefundPaymentOutput> {
+    const cents = toCentimos(amount)
     return {
-      data: await refund(
-        this.client_,
-        this.refundGate_,
-        data ?? {},
-        toCentimos(amount),
+      data: await this.logged_("refund", data, cents, () =>
+        refund(this.client_, this.refundGate_, data ?? {}, cents),
       ),
     }
   }
@@ -164,7 +165,11 @@ export default class CulqiPaymentProviderService extends AbstractPaymentProvider
   async cancelPayment({
     data,
   }: CancelPaymentInput): Promise<CancelPaymentOutput> {
-    return { data: await cancel(this.client_, this.refundGate_, data ?? {}) }
+    return {
+      data: await this.logged_("cancel", data, undefined, () =>
+        cancel(this.client_, this.refundGate_, data ?? {}),
+      ),
+    }
   }
 
   async deletePayment({
@@ -190,7 +195,7 @@ export default class CulqiPaymentProviderService extends AbstractPaymentProvider
     data,
   }: GetPaymentStatusInput): Promise<GetPaymentStatusOutput> {
     const { charge_id, charge_status } = ownedData(data)
-    if (charge_id) {
+    if (charge_id && charge_status !== "unknown") {
       const charge = await this.readCharge_(charge_id)
       if (!charge) return { status: "pending" }
       return { status: isApprovedCharge(charge) ? "captured" : "error" }
@@ -214,6 +219,26 @@ export default class CulqiPaymentProviderService extends AbstractPaymentProvider
   ): Promise<WebhookActionResult> {
     logWebhook(this.logger_, payload?.data)
     return { action: "not_supported" }
+  }
+
+  /** Medusa cancels an order even when this fails: leave a trace of it. */
+  private async logged_<T>(
+    operation: "refund" | "cancel",
+    data: Record<string, unknown> | undefined,
+    amount_cents: number | undefined,
+    action: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await action()
+    } catch (error) {
+      logRefundFailure(this.logger_, {
+        operation,
+        charge_id: ownedData(data).charge_id,
+        amount_cents,
+        reason: error instanceof Error ? error.message : "unknown",
+      })
+      throw error
+    }
   }
 
   private async readCharge_(id: string): Promise<unknown> {

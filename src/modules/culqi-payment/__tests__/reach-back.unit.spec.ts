@@ -63,6 +63,22 @@ describe("the lookup reaches back to the payment collection", () => {
     })
   })
 
+  it("does not charge a replaced session while the first charge may be unlisted", async () => {
+    const collection = generateEntityId(undefined, "pay_col")
+    const first = await opened(collection, "payses_first")
+    h.culqi.script("createCharge", { status: 500 })
+    await first.authorize()
+
+    setMinutes(1)
+    const second = await opened(collection, "payses_second")
+    expect((await second.authorize()).data.charge_status).toBe("unknown")
+    expect(h.culqi.chargePosts()).toBe(1)
+
+    setMinutes(3)
+    expect((await second.authorize()).status).toBe("captured")
+    expect(h.culqi.chargePosts()).toBe(2)
+  })
+
   it("still charges a collection id it cannot read", async () => {
     const session = await opened("pay_col_1", "payses_first")
     setMinutes(25)

@@ -291,6 +291,22 @@ describe("authorizePayment: 3DS", () => {
       .filter((request) => request.method === "POST")
       .map((request) => request.body?.authentication_3DS)
 
+  it("keeps waiting for 3DS when the lookup fails, and then sends it", async () => {
+    const session = await h.open()
+    await session.pay()
+    h.culqi.script("createCharge", "review")
+    await session.authorize()
+    await session.update({ authentication_3DS: AUTH })
+
+    h.culqi.script("listCharges", { status: 500 })
+    expect(await session.authorize()).toMatchObject({
+      status: "requires_more",
+      data: { charge_status: "requires_3ds", decline_reason: "try_again" },
+    })
+
+    expect((await session.authorize()).status).toBe("captured")
+  })
+
   it("asks for authentication, then sends it with the same token", async () => {
     const session = await opened()
     h.culqi.script("createCharge", "review")

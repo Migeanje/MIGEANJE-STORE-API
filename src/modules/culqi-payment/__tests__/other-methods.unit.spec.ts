@@ -49,6 +49,8 @@ describe("capture, delete, retrieve, status", () => {
       "requires_more",
     )
     expect(await status({ charge_status: "declined" })).toBe("error")
+    // An approved charge for other money is not a payment of this session.
+    expect(await status({ ...data, charge_status: "unknown" })).toBe("error")
   })
 })
 

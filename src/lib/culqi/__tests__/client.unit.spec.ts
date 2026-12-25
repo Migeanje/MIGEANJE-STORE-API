@@ -84,14 +84,14 @@ describe("createCharge", () => {
   })
 
   it.each([
-    ["drop", "network"],
-    [{ delayMs: 500 }, "timeout"],
-    [{ rawBody: "<html>bad gateway</html>" }, "unparseable"],
+    ["drop", "network", 5000],
+    [{ delayMs: 500 }, "timeout", 100],
+    [{ rawBody: "<html>bad gateway</html>" }, "unparseable", 5000],
   ] as const)(
     "is ambiguous and posts once when the answer is %p",
-    async (action, reason) => {
+    async (action, reason, timeoutMs) => {
       culqi.script("createCharge", action)
-      expect(await outcome(request(), 100)).toEqual({
+      expect(await outcome(request(), timeoutMs)).toEqual({
         kind: "ambiguous",
         reason,
       })

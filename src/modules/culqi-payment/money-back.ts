@@ -54,11 +54,14 @@ export class RefundGate {
     chargeId: string,
     recorded: RecordedRefund[],
     action: (recorded: RecordedRefund[]) => Promise<Record<string, unknown>>,
+    { returnsAll = false } = {},
   ) {
     const arrivedAt = Date.now()
     const previous = this.turns.get(chargeId) ?? Promise.resolve()
     const turn = previous.then(async () => {
-      const data = await action(this.complete(chargeId, recorded, arrivedAt))
+      const data = await action(
+        this.complete(chargeId, recorded, returnsAll ? 0 : arrivedAt),
+      )
       const refunds = ownedData(data).refunds ?? []
       this.recent.set(chargeId, { at: Date.now(), refunds })
       return data
@@ -86,6 +89,7 @@ export class RefundGate {
     const known = new Set(recorded.map((refund) => refund.id))
     const missing = last?.refunds.filter((refund) => !known.has(refund.id))
     if (!last || !missing?.length) return recorded
+    // A cancel (arrivedAt 0) returns what is left, whatever its copy lacks.
     // Not an overlap: Medusa may have failed to save it. Do not guess.
     if (arrivedAt > last.at + SAVING_MS) return busy()
     return [...recorded, ...missing]
@@ -264,8 +268,11 @@ export async function cancel(
   const { charge_id, refunds } = ownedData(data)
   if (!charge_id) return data
   const recorded = refunds ?? []
-  return gate.run(charge_id, recorded, (current) =>
-    sendCancel(client, data, charge_id, current),
+  return gate.run(
+    charge_id,
+    recorded,
+    (current) => sendCancel(client, data, charge_id, current),
+    { returnsAll: true },
   )
 }
 
