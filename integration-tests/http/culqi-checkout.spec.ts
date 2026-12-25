@@ -591,6 +591,9 @@ medusaIntegrationTestRunner({
         expect(payment.data?.charge_id).toBe(culqi.charges[0].body.id)
       })
 
+      const isRefundPost = (request: { method: string; path: string }) =>
+        request.method === "POST" && request.path === "/v2/refunds"
+
       describe("10. money back through the admin routes", () => {
         const paid = async () => {
           const checkout = await shop.start()
@@ -657,7 +660,11 @@ medusaIntegrationTestRunner({
         it("never records a refund it did not send after concurrent refunds", async () => {
           const { checkout, paymentId } = await paid()
           culqi.script("createRefund", { delayMs: 1500 }, { delayMs: 2500 })
-          await Promise.all([refund(paymentId, 10), refund(paymentId, 10)])
+          const both = await Promise.all([
+            refund(paymentId, 10),
+            refund(paymentId, 10),
+          ])
+          expect(both.map(({ status }) => status)).toEqual([200, 200])
           expect((await refund(paymentId, 10)).status).toBe(200)
 
           const [payment] = await paymentsOf(checkout)
@@ -668,6 +675,40 @@ medusaIntegrationTestRunner({
           expect(inMedusa).toBe(
             culqi.refunds.reduce((sum, item) => sum + item.body.amount, 0),
           )
+        })
+
+        it("returns everything when an order is canceled during a refund", async () => {
+          const { checkout, orderId, paymentId } = await paid()
+          culqi.script("createRefund", { delayMs: 2000 })
+          const running = refund(paymentId, 10)
+          while (!culqi.requests.some(isRefundPost)) {
+            await new Promise((resolve) => setTimeout(resolve, 20))
+          }
+
+          const cancel = () =>
+            api.post(`/admin/orders/${orderId}/cancel`, {}, shop.admin())
+          const first = await cancel()
+
+          expect((await running).status).toBe(200)
+          const atCulqi = () =>
+            culqi.refunds.reduce((sum, item) => sum + item.body.amount, 0)
+          expect(atCulqi()).toBe(CART_TOTAL_CENTS)
+          const [payment] = await paymentsOf(checkout)
+          expect(
+            (payment.refunds ?? []).reduce(
+              (sum, item) => sum + Math.round(Number(item.amount) * 100),
+              0,
+            ),
+          ).toBe(CART_TOTAL_CENTS)
+
+          // Medusa takes one change of an order at a time: this cancel may
+          // return the money and still answer 400. Then canceling again works.
+          if (first.status !== 200) {
+            expect(first.data.message).toMatch(/active order change/)
+            expect((await cancel()).status).toBe(200)
+          }
+          expect((await track(orderId)).status).toBe("cancelado")
+          expect(atCulqi()).toBe(CART_TOTAL_CENTS)
         })
 
         it("refunds a canceled order at Culqi and shows it", async () => {

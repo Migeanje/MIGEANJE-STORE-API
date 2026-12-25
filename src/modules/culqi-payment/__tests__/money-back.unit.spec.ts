@@ -128,24 +128,51 @@ describe("refundPayment", () => {
   })
 
   // Medusa hands each request its own copy of the payment data and saves
-  // whole copies, so an overlapping request would erase the other's record.
-  it("refuses a refund that overlaps another of the same charge", async () => {
+  // whole copies: the second one must wait and keep the first one's record.
+  it("runs overlapping refunds one after the other and keeps both", async () => {
     const p = await captured()
-    const stale = p.payment.data
     h.culqi.script("createRefund", { delayMs: 200 })
     const first = p.refund(10)
-    await expect(p.refund(20)).rejects.toThrow(/in progress/i)
-    await first
-
-    // Read before the first one was saved, sent after it finished.
-    const fresh = p.payment.data
-    p.payment.data = stale
-    await expect(p.refund(10)).rejects.toThrow(/in progress/i)
-
-    p.payment.data = fresh
-    const data = await p.refund(10)
-    expect(data.refunds).toHaveLength(2)
+    const second = p.refund(10)
+    expect((await first).refunds).toHaveLength(1)
+    expect((await second).refunds).toHaveLength(2)
     expect(returned()).toBe(2000)
+  })
+
+  it("returns the rest when a cancel overlaps a refund", async () => {
+    const p = await captured()
+    h.culqi.script("createRefund", { delayMs: 200 })
+    const first = p.refund(10)
+    const cancel = p.cancel()
+    await first
+    expect((await cancel).refunds).toHaveLength(2)
+    expect(returned()).toBe(10000)
+  })
+
+  it("lets a waiting refund through when the first one fails", async () => {
+    const p = await captured()
+    h.culqi.script("createRefund", { refund: "Rechazado" })
+    const first = p.refund(10)
+    const second = p.refund(20)
+    await expect(first).rejects.toThrow(/rejected/i)
+    expect((await second).refunds).toHaveLength(1)
+    expect(returned() - 1000).toBe(2000)
+  })
+
+  // Neither overlapping nor saved: the earlier refund may be missing in Medusa.
+  it("does not guess when a copy still lacks a refund seconds later", async () => {
+    const p = await captured()
+    const unsaved = p.payment.data
+    await p.refund(10)
+    p.payment.data = unsaved
+    const now = Date.now()
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now + 5_000)
+    try {
+      await expect(p.refund(10)).rejects.toThrow(/retry/i)
+    } finally {
+      clock.mockRestore()
+    }
+    expect(posts()).toHaveLength(1)
   })
 
   it("adopts a refund that Medusa failed to save, once it is not recent", async () => {

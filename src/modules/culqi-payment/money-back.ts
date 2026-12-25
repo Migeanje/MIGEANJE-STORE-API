@@ -16,6 +16,8 @@ import { ownedData, type RecordedRefund } from "./session"
 const BUDGET_MS = 15_000
 /** Far longer than Medusa takes to save what a refund returned. */
 const RECENT_MS = 10_000
+/** A copy read this soon after a refund may predate its record. */
+const SAVING_MS = 1_000
 
 const fail = (message: string): never => {
   throw new MedusaError(MedusaError.Types.NOT_ALLOWED, message)
@@ -29,41 +31,64 @@ const rejected = () => fail("Culqi rejected the refund")
 const tooMuch = () => fail("The refund is above what is left to refund")
 
 const busy = () =>
-  fail("Another refund of this charge is in progress: retry in a few seconds")
+  fail("A refund of this charge was just made: retry in a few seconds")
 
 /**
  * One refund at a time per charge, in this process. Medusa hands each request
  * its own copy of the payment data and saves whole copies, so an overlapping
  * request would erase the other's record. The next refund would then take that
  * one for a refund whose answer was lost, and send nothing.
+ *
+ * An overlapping request waits its turn, then works on its copy plus the
+ * refunds made meanwhile. It is never refused for overlapping: Medusa cancels
+ * an order even when its refund fails, and the customer would lose the money.
  */
 export class RefundGate {
-  private readonly running = new Set<string>()
-  private readonly recent = new Map<string, { at: number; ids: string[] }>()
+  private readonly turns = new Map<string, Promise<unknown>>()
+  private readonly recent = new Map<
+    string,
+    { at: number; refunds: RecordedRefund[] }
+  >()
 
   async run(
     chargeId: string,
     recorded: RecordedRefund[],
-    action: () => Promise<Record<string, unknown>>,
+    action: (recorded: RecordedRefund[]) => Promise<Record<string, unknown>>,
+  ) {
+    const arrivedAt = Date.now()
+    const previous = this.turns.get(chargeId) ?? Promise.resolve()
+    const turn = previous.then(async () => {
+      const data = await action(this.complete(chargeId, recorded, arrivedAt))
+      const refunds = ownedData(data).refunds ?? []
+      this.recent.set(chargeId, { at: Date.now(), refunds })
+      return data
+    })
+    const settled = turn.catch(() => undefined)
+    this.turns.set(chargeId, settled)
+    try {
+      return await turn
+    } finally {
+      if (this.turns.get(chargeId) === settled) this.turns.delete(chargeId)
+    }
+  }
+
+  /** The caller's copy plus the refunds made after it was read. */
+  private complete(
+    chargeId: string,
+    recorded: RecordedRefund[],
+    arrivedAt: number,
   ) {
     const now = Date.now()
     for (const [id, { at }] of this.recent) {
       if (now - at > RECENT_MS) this.recent.delete(id)
     }
+    const last = this.recent.get(chargeId)
     const known = new Set(recorded.map((refund) => refund.id))
-    // A copy that lacks a refund just made was read before it was saved.
-    const stale = this.recent.get(chargeId)?.ids.some((id) => !known.has(id))
-    if (this.running.has(chargeId) || stale) return busy()
-
-    this.running.add(chargeId)
-    try {
-      const data = await action()
-      const ids = (ownedData(data).refunds ?? []).map((refund) => refund.id)
-      this.recent.set(chargeId, { at: Date.now(), ids })
-      return data
-    } finally {
-      this.running.delete(chargeId)
-    }
+    const missing = last?.refunds.filter((refund) => !known.has(refund.id))
+    if (!last || !missing?.length) return recorded
+    // Not an overlap: Medusa may have failed to save it. Do not guess.
+    if (arrivedAt > last.at + SAVING_MS) return busy()
+    return [...recorded, ...missing]
   }
 }
 
@@ -205,8 +230,8 @@ export async function refund(
     return tooMuch()
   }
   if (!charge_id) return fail("There is no Culqi charge to refund")
-  return gate.run(charge_id, recorded, () =>
-    sendRefund(client, data, charge_id, recorded, amountCents),
+  return gate.run(charge_id, recorded, (current) =>
+    sendRefund(client, data, charge_id, current, amountCents),
   )
 }
 
@@ -239,8 +264,8 @@ export async function cancel(
   const { charge_id, refunds } = ownedData(data)
   if (!charge_id) return data
   const recorded = refunds ?? []
-  return gate.run(charge_id, recorded, () =>
-    sendCancel(client, data, charge_id, recorded),
+  return gate.run(charge_id, recorded, (current) =>
+    sendCancel(client, data, charge_id, current),
   )
 }
 
