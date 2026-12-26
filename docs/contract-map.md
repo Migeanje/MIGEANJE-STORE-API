@@ -214,11 +214,11 @@ Paths marked "this map" are named here for the first time (proposed). The others
 | Method | Path | Owner | Auth | Purpose | Source |
 |---|---|---|---|---|---|
 | GET | `/store/product-listings` | Catalog application code (specs, availability) | public | `ProductQuery` on the server; ordered product ids and `total` | This map; [specs](data-model/specs.md) listing |
-| GET | `/store/product-specs` | specs | public | Resolved specs per product, batch `product_id` | This map; specs |
-| GET | `/store/spec-schemas` | specs | public | Spec schema per category, batch `category_id` | This map; specs |
-| GET | `/store/expert-reviews` | editorial | public | Expert review per product, batch `product_id` | This map; [editorial](data-model/editorial.md) |
+| GET | `/store/product-specs` | specs | public | `{ product_specs: [{ product_id, specs: [{ key, label, unit, kind, value, rank, filterable, comparable }] }] }`, batch `product_id`; 1–200 ids, else 400 `invalid_data`; unknown or hidden ids omitted | This map; specs |
+| GET | `/store/spec-schemas` | specs | public | `{ spec_schemas: [{ category_id, definitions: [{ key, label, unit, kind, filterable, comparable, rank }] }] }`, batch `category_id`; 1–200 ids, else 400 `invalid_data`; unknown or hidden ids omitted | This map; specs |
+| GET | `/store/expert-reviews` | editorial | public | `{ expert_reviews: [{ product_id, verdict, for_whom, not_for, scores: [{ criterion, rank, score, note }] }] }`, batch `product_id`; 1–200 ids, else 400 `invalid_data`; unknown or hidden ids omitted | This map; [editorial](data-model/editorial.md) |
 | GET | `/store/review-rubrics` | editorial | public | Criteria per category for `/como-elegimos` | This map; editorial |
-| GET | `/store/variant-availability` | Availability application code (`variantAvailability`) | public | `[{ variant_id, status, lead_time_days, max_quantity }]` | [ADR 0007](adr/0007-availability-mapping.md), decision 6 |
+| GET | `/store/variant-availability` | Availability application code (`variantAvailability`) | public | `{ variant_availability: [{ variant_id, status, lead_time_days, max_quantity }] }`, batch `variant_id`; 1–200 ids, else 400 `invalid_data`; unknown or hidden ids omitted | [ADR 0007](adr/0007-availability-mapping.md), decision 6 |
 | POST | `/store/restock-requests` | procurement | public, throttled | "Avísame" for `unavailable` variants; same answer whether the email was there | ADR 0007, decision 4; [procurement](data-model/procurement.md) |
 | GET | `/store/ubigeo` | ubigeo-shipping | public | The whole ubigeo tree | [ubigeo-shipping](data-model/ubigeo-shipping.md) |
 | GET | `/store/shipping-rates` | ubigeo-shipping | public | Zone, price and transit days | ubigeo-shipping |

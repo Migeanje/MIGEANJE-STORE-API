@@ -73,7 +73,7 @@
    - The hooks reject a quantity that is not a positive integer (proposed). A fractional quantity reaching the cart is an open upstream report (medusajs/medusa issue #16802); the docs do not cover it. Not verified; F3 spike.
 6. **What the storefront receives** (proposed).
    - Product data and prices come from the standard store product routes (`fields=*variants.calculated_price`, Engram #121).
-   - Availability comes from a custom route, `GET /store/variant-availability?variant_id=…`. It answers `[{ variant_id, status, lead_time_days: { min, max } | null, max_quantity }]`. T8 places it in the contract map.
+   - Availability comes from a custom route, `GET /store/variant-availability?variant_id=…`. It answers `[{ variant_id, status, lead_time_days: { min, max } | null, max_quantity }]`. T8 places it in the contract map. As built (F3c), the array is wrapped as `{ "variant_availability": [...] }`, and row 4 of the mapping awaits the procurement module, so backorder variants answer `unavailable`.
    - The storefront never requests `inventory_quantity`. `max_quantity` reveals at most 5 units.
 7. **Availability is checked again at checkout** (proposed).
    - `completeCartWorkflow`'s `validate` hook recomputes every line before the order is created and the payment authorized.

@@ -76,7 +76,6 @@ medusaIntegrationTestRunner({
           [
             "Demo supplier and 7 offers",
             "No supplier offer on an Apple variant",
-            "variantAvailability is unavailable with max_quantity 0",
           ].sort(),
         )
       })
