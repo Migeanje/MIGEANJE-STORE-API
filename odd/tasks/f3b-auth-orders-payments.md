@@ -11,9 +11,11 @@
 - S2 — "Auth según ADRs 0004 y 0009, con sus spikes, y el middleware que protege la consulta de pedidos."
 - S3 — "Clientes y el link de favoritos (destraba el paso 29 del seed), con el cliente demo verificado."
 - S4 — "Pedidos: número MG-YYYY-NNNNNN y la proyección de estados (ADR 0003)."
-- S5 — "Proveedor Culqi (pp_culqi_culqi) en la región Perú con las claves de prueba de mi .env, más los spikes S1–S14 según lo que dejó el ADR 0009, y el reporte diario de pagos a Telegram (#pagos)."
+- S5 — Rewritten on 2026-12-25 (L40). "Proveedor Culqi (pp_culqi_culqi) en la región Perú con las claves de prueba de mi .env, con las guardias que el ADR 0009 dejó como MVP (M10–M14, M16, M18 solo log, M19, M23; M17 solo si falla el spike S1) y los spikes S1–S14 según lo que dejó el ADR 0009. La protección contra cobros dobles no se negocia. Yape queda apagado (yapeEnabled false)."
+  - Correction in the same request, which wins over "con las claves de prueba de mi .env": "Todavía no tengo las llaves de prueba de Culqi (no pude crear la cuenta sin una URL publicada; pedí el ambiente de pruebas a soporte). Construye el proveedor contra un cliente HTTP simulado que siga la API oficial, y deja como pendientes los spikes que necesitan el sandbox real."
+- S8 — "Reporte diario de pagos a las 09:00 de Lima al canal #pagos de Telegram, directo por el Bot API, sin n8n (M20, M21 y M33)."
 - S6 — Way of working: "UNA porción a la vez (rama desde main → PR → yo mergeo con squash → la siguiente rama sale del main actualizado), nada de PRs apilados. Conventional Commits, sin atribución de IA, test-first en todo lo que toca dinero o seguridad. Máximo una ronda de revisión (más una corrección) por porción."
-- S7 — Close: "Al cerrar, guarda en Engram un resumen de cierre de F3b con el formato de la #602 y dime su número."
+- S7 — Close: "Al cerrar, guarda en Engram un resumen de cierre de F3b completa con el formato de la #602 y dime su número."
 
 ## Tasks
 
@@ -36,8 +38,13 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T4a — Pure ADR 0003 projection in `src/lib/order-status.ts`: status, timeline and refunds. A procurement-items seam stays empty until F3c. Route: delegated (odd-worker). Commit `33f755e`.
   - [x] T4b — Loader and tracking: Query fields, core-flows `getLastPaymentStatus` and `getLastFulfillmentStatus`, then T4a. Extends `POST /store/order-tracking` with `status`, `timeline` and `refunds`. Route: delegated, after T4a. Commit `d6ac085`.
   - [x] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder. Commit `c56cf68`.
-- [ ] T5 — S5. Slice Culqi provider: `pp_culqi_culqi` on region Perú with test keys, guards M11–M14, M16, M19, M23, webhook log-only (M18), spikes S1–S14 per ADR 0009. Route: to be decided.
-- [ ] T6 — S5. Slice daily payment report (M20, M21) to the Telegram `#pagos` channel. Route: to be decided.
+- [ ] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false). Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. M17 is not needed (S1 holds, L42). Design: L42. Units:
+  - [x] T5a — Culqi core in `src/lib/culqi` (no Medusa imports): HTTP client, céntimos converter, answer classifier, decline map, charge and refund lookup; plus the simulated Culqi server for tests. Route: delegated (Writer trigger (a): parallel with T5b). Evidence: L43.
+  - [x] T5b — Checkout guards: attempt cap (M13), payment-session binding, `validate` hook (M14). Route: delegated (as T5a). Evidence: L44.
+  - [x] T5c — Provider `pp_culqi_culqi` (M10–M12, M16, M18, M19, M23), its config, and region Perú in the seed and `seed-check`. Route: delegated, after T5a. Evidence: L45.
+  - [x] T5d — Cart checkout tests against the simulated server, and the runtime spikes marked in L42. Route: delegated, after T5b and T5c. Evidence: L46.
+  - [x] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
+- [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Route: to be decided.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
 
 ## Pending (R14)
@@ -77,6 +84,24 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P32 (T4 verifier, A2/A4) — `GET /store/order-confirmations/:order_id` has no throttle. It is safe given the 80-bit ULID ids. The account list's `offset` is unbounded (a huge value answers 200 with no error).
 - ~~P33~~ (done in L38) — Add the verifier's probes as regression tests in `order-status.spec.ts`: cancel after a partial refund (refunds `[30, 70]`, `cancelado`), and a canceled fulfillment (`preparando` → `pagado` → `cancelado`).
 - P34 (T4 review, R2-002) — `buildOrderView` casts a partial object to `OrderDetailDTO` to call the core-flows status helpers. A Medusa upgrade that reads a new field would fail silently. Tie the cast to `ORDER_VIEW_FIELDS`, or test the helpers on a full order.
+- P35 (T4 correction review, R2-001/R3-001/R2-002) — In `order-views.unit.spec.ts` (~171–185), `expect(calls).toHaveLength(calls.length ? 1 : 0)` is tautological; assert exactly one light read per case. The two casts in `confirmation-lookup.ts` are not tied to `CREDENTIAL_FIELDS`.
+- P36 (T5 map) — The cart-completion lock is in memory, per process. Two API processes (a rolling deploy, or horizontal scaling) would share no lock. Before running more than one process, add the Redis locking module. Owner decision in F5, because completions would then stop when Redis is down.
+- P37 (T5b) — With Redis down, the attempt cap logs an error on every completion, but nothing alerts the owner after 5 minutes (ADR 0005 decision 4). Wire it to the Telegram channel in T6, with P13.
+- P38 (T5c) — Double-charge paths that code alone cannot close; all need the sandbox or an owner decision before live keys: (a) a retry before Culqi lists the first charge, when the process died or the session was replaced, so no `unknown` state exists (S5); (b) two API processes (P36); (c) a customer who starts a new cart after an `unknown` outcome, because it has another payment collection (the daily report lists the first charge as `orphan`); (d) Culqi omitting `metadata` in both the list and the detail; (e) clock skew above 5 minutes.
+- P39 (T5c, T5 verifier) — Overlapping refunds of one charge wait their turn (L48), but only within one process. With two API processes, or a `medusa exec` script that refunds, they could again leave Medusa showing a refund Culqi never made. Merge with P36. Also: canceling an order while one of its refunds runs returns all the money but may answer 400 "already has an existing active order change"; canceling again works.
+- P40 (T5c) — A cart whose collection has more than 500 newer Culqi charges cannot be charged (page limit), and a first charge for another amount keeps that cart `unknown` until it is refunded.
+- P41 (T5, sandbox) — S5, S6, S8, S9, S12, S14 and the rest of S3 need Culqi test keys. The ordered checklist is in ADR 0005, "Amendments from F3b". No live keys before its first item passes.
+- P42 (T5d, F4) — The storefront must read the payment session after a 400 from `complete`, and send `client_data` again after an `error`. `GET /store/carts/:id` still returns `data.client` with the spent token and the email.
+- P43 (T5d) — A process that dies between the charge and the payment record leaves an order without payment and a charged customer. Completing again answers 400 (D-g). The owner settles it by hand from the daily report (T6 must list it).
+- P44 (T5 verifier) — When a completion fails after the charge and its refund cannot be confirmed, the cart stays blocked with "The payment of this cart is under review". The owner checks the charge in the CulqiPanel; the daily report must list it (T6, with P43).
+- P45 (T5 verifier, advisories) — A session replaced while its charge is in flight answers 404, and the customer sees two charges, one of them refunded. `/store/carts/<id>%00/complete` answers 500 (merge with P28). On a replaced session, a failed lookup says `try_again` although an earlier attempt may have charged.
+- P46 (T5 verifier) — One HTTP run failed in `auth-throttle.spec.ts` because the test database was still in use ("está siendo utilizada por otros usuarios"); alone it passed 15/15. Test-runner flake; watch it in CI.
+- P47 (T5 verifier) — A refund and an order cancel sent at the same instant can end with the order canceled and only the partial refund returned (10.00 of 129.90). Medusa's own check refuses the cancel's refund ("You cannot refund more than what is captured on the payment") and cancels anyway; it happens without our code. From 30 ms apart, everything is returned. The daily report could list canceled orders whose charge is not fully refunded (T6).
+- P48 (T5 guards review, R4-002/R3-001) — A cart total with a fraction of a céntimo (for example a 15% promotion on 118.10 gives 100.385) cannot be paid: ADR 0001 is strict and the check refuses it. No promotion exists today. Decide the rounding before the first percentage promotion.
+- P49 (T5 core review, R4-001/R4-002) — The charge lookup reads the whole store's recent charges: more than 500 of them (card testing), or a Culqi list without `metadata`, would stop checkout. It fails closed. Re-check with the sandbox (P41) and real volume; related to P40.
+- P50 (T5 core review, R4-003) — An answer that is not JSON loses its HTTP status, so the log cannot tell a firewall page from a garbled answer.
+- P51 (T5 provider review, R3-001) — A cancel whose refund is `Pendiente` and is later rejected still covers the refund that follows it. The daily report lists refunds that are not `Completa` (T6).
+- P52 (T5 checkout review, R3-001/R3-002/R2-002/R2-003) — Test quality in `culqi-checkout.spec.ts`: the concurrent-completion test catches a missing cart lock only in about half the runs; two waits have no deadline; an unexplained 12; the refund sum is written twice.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -312,3 +337,97 @@ Findings that appear after a slice's single review round (plus one correction) l
     - only then does the full view load.
   - **Other fixes:** the summary reuses `view.number`. The P33 regression tests were added; they pass on the existing behavior.
   - **RED → GREEN:** the lookup reverted gave 4/34 failing → 34/34. Unit `src/lib src/api` 273; order-views 10; order-status 10; lint 0; typecheck 0.
+- L39 (2026-12-11) — Second native review of T4, on its correction `c9f1014..HEAD` (owner granted as an extra round): approved and acknowledged. The test-assertion and cast suggestions → P35. PR #15 CI: pass.
+- L40 (2026-12-25) — F3b part 2 starts in a new conversation. The owner squash-merged PR #15 (`58b92b3`). Slice `feat/f3b-culqi` branches from the updated `origin/main` and carries the pending commit `31f64f5` (P35, L39), as the owner asked. Original request, verbatim:
+
+  > Esta conversación es F3b parte 2: pagos. La parte 1 ya está en main: Redis (#12), auth (#13), favoritos (#14) y pedidos (#15). Verifica todo lo de Medusa y Culqi en su documentación oficial, sin depender de tu memoria.
+  >
+  > Antes de empezar: el commit local 31f64f5 de la rama feat/f3b-orders (nota P35 y entrada L39 del log) no llegó a main. Pásalo a la primera rama de esta parte.
+  >
+  > Entregables, en este orden:
+  > 5. Proveedor Culqi (pp_culqi_culqi) en la región Perú con las claves de prueba de mi .env, con las guardias que el ADR 0009 dejó como MVP (M10–M14, M16, M18 solo log, M19, M23; M17 solo si falla el spike S1) y los spikes S1–S14 según lo que dejó el ADR 0009. La protección contra cobros dobles no se negocia. Yape queda apagado (yapeEnabled false).
+  > 6. Reporte diario de pagos a las 09:00 de Lima al canal #pagos de Telegram, directo por el Bot API, sin n8n (M20, M21 y M33).
+  > 7. Al cerrar, guarda en Engram un resumen de cierre de F3b completa con el formato de la #602 y dime su número.
+  >
+  > Forma de trabajo: UNA porción a la vez (rama desde main → PR → yo mergeo con squash → la siguiente rama sale del main actualizado), nada de PRs apilados. Conventional Commits, sin atribución de IA, test-first en todo lo que toca dinero o seguridad. Máximo una ronda de revisión (más una corrección) por porción. Usa los subagentes de Gentle AI todo lo posible: odd-explorer para investigar, odd-worker para escribir y odd-verify como verificador independiente.
+  >
+  > Todavía no tengo las llaves de prueba de Culqi (no pude crear la cuenta sin una URL publicada; pedí el ambiente de pruebas a soporte). Construye el proveedor contra un cliente HTTP simulado que siga la API oficial, y deja como pendientes los spikes que necesitan el sandbox real.
+
+  Two odd-explorers launched in parallel: Medusa payment internals (spikes S1, S2, S4, S7, S11, S13) and the official Culqi API contract (the simulated client's source).
+- L41 (2026-12-25) — Native review of the L40 tracking change (owner granted): approved, lineage `review-0efaffb0c67b8806`, acknowledged. Its valid warnings (T5 and T6 did not match the rewritten S5 and S8) are fixed in those two lines.
+- L42 (2026-12-25) — T5 maps (two odd-explorers) and design. Second native review of the notes (`58b92b3..a851a4f`, owner granted): approved, lineage `review-163251685d1fac1a`, acknowledged; its one suggestion was refuted (the S5 quote is complete).
+  - **Spikes answered from installed 2.22.7 code:**
+    - S1 yes: `captured` creates the payment and its Capture row without calling the provider's `capturePayment`. M17 is not built.
+    - S2: `requires_more` and `error` keep status and data, but completion should answer HTTP 400 `not_allowed`, not a 200 cart (runtime test pending). A provider that throws saves nothing.
+    - S4: the session id arrives as `context.idempotency_key` (and `data.session_id` in `initiatePayment`). The cart id reaches no method.
+    - S7 no: refunds always send `solicitud_comprador`.
+    - S11: session data is deep-merged. Omitted keys survive, `null` overwrites, `client` survives.
+    - S13 no: refund and cancel data go to the payment only. Compensation runs `cancelPayment` and then `refundPayment`, and recreates the session seeded with the old data.
+  - **Spikes answered from Culqi's documentation:** S10 (Custom Checkout; v4 is being retired); S11 Culqi half (a token lasts 5 minutes and works once); most of S3 (script `https://3ds.culqi.com`, result through a `message` event). S8, S9 and S12 partly. S5, S6 and S14 need the sandbox or Culqi support.
+  - **Design decisions (parent), on top of ADR 0005:**
+    - D-a **Binding.** A middleware on the create-session route replaces the caller's `data` with `{ payment_collection_id }` taken from the path. The charge metadata carries `medusa_session_id` and `medusa_payment_collection_id` (instead of `medusa_cart_id`, which the provider cannot know). The lookup matches either id, so a session replaced after an `unknown` outcome no longer hides its charge.
+    - D-b **Lookup without date, amount or email filters** (amended, L43). Culqi does not document the unit of `creation_date_from`; a wrong unit would return an empty list and allow a second charge. List every recent charge, newest first, and filter the time locally, accepting seconds or milliseconds. Charges are recognised by their metadata, so a customer who corrects their email is still protected. Another checkout's charge is skipped. An answer that cannot be understood counts as a failed lookup: no charge is sent.
+    - D-c **Match rules.** Same collection, approved, not refunded, same amount and currency: adopt. Different amount: `unknown`, never charge. Refunds are read from `GET /v2/refunds` (it documents `charge_id` in each item) and from `amount_refunded`; the larger wins. Fully refunded with `Completa`: ignore the charge. Any other refund, or a failed refund read: `unknown`.
+    - D-d **Approval.** `object: "charge"`, a `chr_` id, `outcome.type` `venta_exitosa` and `capture: true`. `paid` is ignored (it is `false` in the official approved example). A 2xx answer that is neither this nor REVIEW is ambiguous.
+    - D-e **Session life.** `initiatePayment` resets every provider-owned key with `null`, `charge_status` included; only `payment_collection_id` is kept. `updatePayment` resets nothing: it returns `pending`, so a declined session accepts a new token, and it leaves `charge_status: "unknown"` as it is. An `unknown` session records when its attempt was sent: a later lookup reaches back to that time even after 20 minutes, and an empty lookup is not trusted during the first 2 minutes (spike S5 is unverified).
+    - D-f **Refund and cancel** are idempotent together (amended, L43): both read `payment.data.refunds`, and the second one sends nothing to Culqi and succeeds when the money is already returned. Before sending a refund, the provider also reads the charge's refunds at Culqi. A refund there that is not in `payment.data.refunds` and has the same amount is a refund whose answer was lost: record it and send nothing. If the refunds cannot be read, throw without sending.
+    - D-g **Crash after the order exists.** The `validate` hook refuses a repeated completion whose order has no authorized payment, instead of reporting an unpaid order as success. To prove at runtime.
+    - D-h **Time.** The lookup, charge and second lookup together stay under 60 s (cart lock TTL: 120 s).
+- L43 (2026-12-25) — Review of the design commit and T5a.
+  - **Native review** of `af0b079` (owner granted): approved, lineage `review-9e695904b758c559`, acknowledged. R4-001 (a refund whose answer is lost could be sent twice) amends D-f. R2-001 and R2-002 (wording) are fixed in D-e and in T5's line.
+  - **T5a done** (odd-worker). `src/lib/culqi` and `integration-tests/support/culqi-server.ts`. The parent read the lookup and returned it once for two gaps:
+    - The email filter hid the first charge when the customer corrected their email after an `unknown` attempt. RED: 2 charges posted instead of 1. This amends D-b.
+    - A denied charge listed in an undocumented shape blocked the customer for 20 minutes. The provider now passes the ids Culqi already denied to the session.
+  - **RED → GREEN:** first round, missing modules → 147; second round, each case failed on its assertion → 159/159. Biome clean on its paths.
+  - **To check in the sandbox:** the list or the charge detail returns `metadata` intact; the shape of a denied charge in the list; what `after` means; the case and values of refund statuses; how soon a new charge or refund is listed (S5).
+  - **Risk:** items 1 and 2.
+- L44 (2026-12-25) — T5b done (odd-worker); the parent read the three source files.
+  - **Attempt cap (M13):** `capCartCompletion` on `POST /store/carts/:id/complete`, 10 per cart and 30 per IP per hour through the atomic `reserve`. It answers 429 with the ADR 0005 copy, and fails open with an error log when Redis is down (P37).
+  - **Binding (D-a):** core's create-session handler reads `req.body`, not `req.validatedBody`; the middleware replaces `data` in both, after core's validation.
+  - **`validate` hook (M14, D-g):** the amount, currency, collection and email must match the cart. A mismatch, or a repeated completion of an unpaid order, answers 400 `not_allowed`. F3c adds its availability check to the same handler (`src/workflows/hooks/complete-cart-validate.ts`).
+  - **RED → GREEN:** middleware unit 8/9 failing → 9; hook unit 18/23 failing → 23; HTTP `checkout-guards.spec.ts` 9/11 failing → 11/11. Also auth-throttle and route-bypass 58; unit 832.
+  - **Left for T5d:** the real provider writing those keys, a real crash between the order and the authorization, and S2.
+  - **Risk:** items 2, 3 and 4.
+- L45 (2026-12-25) — T5c done (odd-worker); the parent read the provider, the config and the seed diff.
+  - **Provider** `src/modules/culqi-payment`: one charge per session, lookup before every charge, `unknown` whenever the outcome is unclear, 3DS through `requires_more`, idempotent refund and cancel (D-f), log-only webhook, Yape refused. The session also stores `denied_charge_ids`, `attempted_at`, `unknown_since` and two sha256 digests for 3DS; `client` never reaches a payment record.
+  - **Amendment to D-e:** every lookup reaches back to the creation of the payment collection, read from its ULID (`collection-time.ts`). RED: a session replaced after an `unknown` outcome and retried at 25 minutes or 3 hours posted 2 charges; a process that died after the charge posted 1 more. GREEN: both adopt the first charge.
+  - **Choices beyond the design, accepted:** a rejected retry on an `unknown` session stays `unknown`; no refund is sent when the charge shows more money returned than the refund list.
+  - **Config** `src/config/culqi.ts`: without `CULQI_SECRET_KEY`, development and tests run without Culqi and production refuses to boot. `sk_live_` needs `CULQI_LIVE_ENABLED=true`. `CULQI_API_URL` accepts only localhost, never with a live key or in production.
+  - **Seed:** region Perú gets `pp_culqi_culqi` when it is registered. `seed-check` fails if the region has any other payment provider, because `pp_system_default` completes orders without charging.
+  - **RED → GREEN:** provider 62/69 failing on stubs → 80/80 after the follow-up; config 12 failing → 44/44; seed-all 4 failing → 9/9. Also culqi core 161, scripts 81, seed-demo 16.
+  - **Risk:** items 1, 2 and 5.
+- L46 (2026-12-25) — T5d done (odd-worker), with a correction by the parent; T5e done.
+  - **`integration-tests/http/culqi-checkout.spec.ts`:** 21 tests over HTTP and a real database, against the simulated server: success, S2, decline then a new token, 3DS, lost answer (with and without a cart total change), concurrent and repeated completions, failure after the charge, crash before the payment record, planted fields, admin refunds, cancel, forged webhook, attempt cap, Yape. No tested path charged twice.
+  - **The tests can fail:** with the lookup forced to find nothing, the total-change case posted 2 charges; with the cart lock bypassed, two completions posted 2 charge requests in 2 of 4 runs; with refunded charges treated as live, the refunded charge was adopted.
+  - **Defects found in `refund()` and fixed inline, test-first** (4 unit tests RED → GREEN):
+    - an amount one céntimo above what was left reached Culqi;
+    - a refund after everything was returned was recorded as done, with nothing sent;
+    - the same false success when a `Pendiente` refund had later been rejected;
+    - a cancel now records `canceled_cents`, so only the refund that follows it is covered.
+  - **T5e:** ADR 0005 gains "Amendments from F3b" with the sandbox checklist (P41).
+  - **Risk:** items 1 and 3.
+- L47 (2026-12-25) — Independent verifier (odd-verify) on `7416928`: two blockers, both in how Medusa records refunds. No probe left a customer with two unrefunded charges.
+  - **Gates:** lint 0, typecheck 0, unit 850, module 138, HTTP 235/236 (P46).
+  - **Passed:** M10–M13, M16, M18, M23, and M14 for amount, currency and email. Nothing deferred by ADR 0009 was built.
+  - **B1:** a completion that fails after the charge, with a refund whose answer and re-read are both lost, left an authorized session. Completing again placed an order on money already returned. Fix: the `validate` hook refuses an authorized session that has no order (P44).
+  - **B2:** two refunds of one charge at the same moment overwrote each other's record, and a later one was recorded without being sent. Fix: `RefundGate` runs one refund at a time per charge and refuses a request whose copy of the payment data lacks a refund made in the last 10 seconds.
+  - **RED → GREEN:** checkout `7b` (Expected 400, Received 200) and concurrent refunds (Expected 2000, Received 3000), plus 1 provider unit test; now provider and hook unit 110, `culqi-checkout.spec.ts` 23/23, lint 0, typecheck 0.
+  - **Native review** of the whole slice (`a851a4f..7416928`, 6,516 lines, owner granted): stopped with `lens_context_budget_exceeded`, and no authority was created. The slice is reviewed in parts, on the corrected code.
+  - **Risk:** item 1.
+- L48 (2026-12-25) — Recheck (odd-verify) on `fa75492`, run again after a laptop restart: B1 and B2 closed. Lint 0, typecheck 0, unit 853, HTTP 20 suites / 238.
+  - **New blocker R1, caused by the B2 fix:** an order canceled while another refund ran answered 200, but the gate refused the cancel's refund and the customer got back 10.00 of 129.90. Medusa's cancel ignores a failed refund.
+  - **Fix (parent, test-first):** `RefundGate` queues instead of refusing. A waiting request works on its copy plus the refunds made meanwhile. Only a request that arrives more than 1 second after a refund, and still lacks it, is refused for 10 seconds, because Medusa may have failed to save it.
+  - **RED → GREEN:** 3 provider unit tests and 2 checkout tests → provider unit 88/88, `culqi-checkout.spec.ts` 24/24, lint 0, typecheck 0.
+  - **Risk:** items 1 and 4.
+- L49 (2026-12-25) — Last recheck (odd-verify) on `aa0efc6`: R1 and B2 closed, no regression, no blocker. Lint 0, typecheck 0, unit 856, HTTP 20 suites / 239. One residual case in Medusa itself → P47. The native review runs in four parts by path (core, provider, guards with config and seed, checkout tests with docs), each on the final code in its own detached worktree.
+- L50 (2026-12-25) — Native review of T5 in four parts (owner granted each): all approved and acknowledged, no blocking finding. Lineages: core `review-22e8f710a75fc754`, provider `review-d869037a0b5577f3`, guards `review-e88fba0b8474f7b6`, checkout `review-a2782a616c56bf90`.
+  - **The slice's one bounded correction** (parent, test-first, 8 tests RED → GREEN):
+    - a session replaced within 2 minutes of an unanswered charge no longer charges again before Culqi lists the first one; the provider remembers it per payment collection, in memory (narrows P38 a to a process that dies);
+    - a cancel is never refused by the refund queue;
+    - failed refunds and cancels log `culqi_refund_failed` with the charge id, and a payment under review logs `culqi_payment_under_review` with the cart id;
+    - a failed lookup during 3DS keeps the customer's authentication;
+    - `getPaymentStatus` no longer reports an `unknown` session as captured;
+    - tests for the two untested paging guards, and steadier client timeouts;
+    - two missing rows in the ADR 0005 amendments.
+  - The rest → P48–P52.
+  - **Risk:** items 1 and 4.

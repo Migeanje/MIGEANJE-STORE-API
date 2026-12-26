@@ -1,6 +1,7 @@
 import { defineMiddlewares } from "@medusajs/framework/http"
 import { accountLimitRoutes } from "./middleware-routes/account-limits"
 import { authThrottleRoutes } from "./middleware-routes/auth-throttle"
+import { checkoutGuardRoutes } from "./middleware-routes/checkout-guards"
 import { orderGuardRoutes } from "./middleware-routes/order-guards"
 import { orderViewRoutes } from "./middleware-routes/order-views"
 import { routeGuardRoutes } from "./middleware-routes/route-guards"
@@ -21,5 +22,6 @@ export default defineMiddlewares({
     ...accountLimitRoutes,
     ...orderGuardRoutes,
     ...orderViewRoutes,
+    ...checkoutGuardRoutes,
   ],
 })
