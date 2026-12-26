@@ -1,4 +1,4 @@
-import { culqiSetup } from "../culqi"
+import { culqiClientOptions, culqiSetup } from "../culqi"
 
 const SECRET = "x".repeat(32)
 
@@ -100,4 +100,66 @@ describe("culqiSetup", () => {
       expect(errors.join()).not.toContain("sk_live_abc")
     },
   )
+})
+
+describe.each([
+  ["NODE_ENV is test", { NODE_ENV: "test" }],
+  ["Jest runs", { NODE_ENV: "development", JEST_WORKER_ID: "1" }],
+])("in a test process, when %s", (_name, underTest) => {
+  const env = { ...underTest, CULQI_SECRET_KEY: "sk_test_abc" }
+
+  it.each([undefined, "", "  "])(
+    "registers nothing for a key without a simulated server (%p)",
+    (url) => {
+      expect(culqiSetup({ ...env, CULQI_API_URL: url }).modules).toEqual([])
+      expect(culqiClientOptions({ ...env, CULQI_API_URL: url })).toBeUndefined()
+    },
+  )
+
+  it("registers nothing for a live key without one", () => {
+    const live = {
+      ...env,
+      CULQI_SECRET_KEY: "sk_live_abc",
+      CULQI_LIVE_ENABLED: "true",
+    }
+    expect(culqiSetup(live, () => {}).modules).toEqual([])
+  })
+
+  it("registers the provider against a loopback server", () => {
+    const url = "http://127.0.0.1:4010"
+    expect(culqiClientOptions({ ...env, CULQI_API_URL: url })).toEqual({
+      secretKey: "sk_test_abc",
+      baseUrl: url,
+    })
+  })
+
+  it("refuses any other address", () => {
+    expect(() =>
+      culqiSetup({ ...env, CULQI_API_URL: "https://api.culqi.com" }),
+    ).toThrow(/CULQI_API_URL/)
+  })
+})
+
+describe("culqiClientOptions", () => {
+  it("is what the provider is registered with", () => {
+    expect(
+      culqiClientOptions({
+        CULQI_SECRET_KEY: " sk_test_abc ",
+        CULQI_API_URL: "http://127.0.0.1:4000",
+      }),
+    ).toEqual({ secretKey: "sk_test_abc", baseUrl: "http://127.0.0.1:4000" })
+    expect(culqiClientOptions({ CULQI_SECRET_KEY: "sk_test_abc" })).toEqual({
+      secretKey: "sk_test_abc",
+    })
+  })
+
+  it("is nothing when no provider is registered", () => {
+    expect(culqiClientOptions({})).toBeUndefined()
+  })
+
+  it("refuses what the boot would refuse", () => {
+    expect(() =>
+      culqiClientOptions({ CULQI_SECRET_KEY: "sk_live_abc" }),
+    ).toThrow(/CULQI_LIVE_ENABLED/)
+  })
 })

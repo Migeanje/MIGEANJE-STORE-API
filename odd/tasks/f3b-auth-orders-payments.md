@@ -46,7 +46,7 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
 - [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Design: L51. Units:
   - [x] T6a — Telegram channel (M33): `admin-alert` notification provider, its config, `sendAdminAlert`, and the immediate alerts of P13 and P37. Route: delegated (Writer trigger (a): parallel with T6b). Evidence: L52.
-  - [ ] T6b — Daily report (M20, M21): reads Culqi and Medusa, classifies, writes the message, job at 09:00 Lima. Route: delegated (as T6a).
+  - [x] T6b — Daily report (M20, M21): reads Culqi and Medusa, classifies, writes the message, job at 09:00 Lima. Route: delegated (as T6a). Evidence: L53.
   - [ ] T6c — A real test message to `#pagos`, with the owner's permission. Route: inline.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
 
@@ -105,6 +105,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P50 (T5 core review, R4-003) — An answer that is not JSON loses its HTTP status, so the log cannot tell a firewall page from a garbled answer.
 - P51 (T5 provider review, R3-001) — A cancel whose refund is `Pendiente` and is later rejected still covers the refund that follows it. The daily report lists refunds that are not `Completa` (T6).
 - P52 (T5 checkout review, R3-001/R3-002/R2-002/R2-003) — Test quality in `culqi-checkout.spec.ts`: the concurrent-completion test catches a missing cart lock only in about half the runs; two waits have no deadline; an unexplained 12; the refund sum is written twice.
+- P53 (T6b) — Known limits of the daily report: an orphan or duplicate charge leaves the list after 48 hours; a server that is down at 09:00 Lima sends no report and does not catch up; a refund recorded only in Medusa, on an order that is not canceled, is not detected; two server instances with the in-memory workflow engine would each send a report (with P36).
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -449,3 +450,10 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **RED → GREEN:** 40 tests failing on stubs → 123; HTTP `checkout-guards.spec.ts` 12/12. The parent also completed a fake logger in `order-guards.unit.spec.ts` that hid a failure.
   - Production now refuses to boot without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_PAYMENTS_CHAT_ID`.
   - **Risk:** items 3 and 5.
+- L53 (2026-12-25) — T6b done (odd-worker); the parent read the code and returned it once.
+  - **Report:** `src/lib/payment-report` (pure: facts, classes, message), `src/workflows/payment-report` (reads and sending), `src/jobs/daily-payment-report.ts`. It only reads.
+  - **Time zone:** Medusa 2.22.7 reads a cron in the server's time zone and takes no other. The job ticks every 15 minutes and acts only at 14:00 UTC (09:00 Lima); proven with the engine's own `cron-parser` for UTC, Lima, Madrid, Kolkata and Kathmandu.
+  - **Returned by the parent:** a wrong Culqi key gave "todo en orden" with 0 charges. The report now also checks that every Culqi payment of the last 48 hours has its charge at Culqi ("Pedido pagado sin cobro en Culqi", the most urgent item), and warns when Culqi leaves out `metadata`.
+  - **Tests:** Culqi is registered in a test process only with a loopback URL, so the owner's future key can never be used by a test; `seed-all.spec.ts` sets that URL.
+  - **RED → GREEN:** 83, 13, 8 and then 30 assertion failures on stubs → unit 224/224 on its paths; HTTP `payment-report.spec.ts` 7/7, `seed-all` 9/9; lint 0, typecheck 0.
+  - **Risk:** item 2.

@@ -20,6 +20,8 @@ jest.setTimeout(600 * 1000)
 // Registers pp_culqi_culqi (the seed never calls Culqi). Set here because
 // medusa-config is loaded before the runner applies its env.
 process.env.CULQI_SECRET_KEY = "sk_test_simulated"
+// A test process registers Culqi only with a loopback address; nothing listens.
+process.env.CULQI_API_URL = "http://127.0.0.1:9"
 
 const development = {
   nodeEnv: "development",
