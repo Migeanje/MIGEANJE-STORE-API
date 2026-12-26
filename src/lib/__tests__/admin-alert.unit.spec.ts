@@ -64,6 +64,22 @@ describe("alertOncePerHour", () => {
     )
   })
 
+  it("allows another try 5 minutes after a failed delivery", async () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(5_000_000)
+    createNotifications.mockRejectedValueOnce(new Error("not delivered"))
+    const alertAt = async (minutes: number) => {
+      now.mockReturnValue(5_000_000 + minutes * 60_000)
+      alertOncePerHour(container, "cause-e", "E")
+      await settle()
+    }
+    await alertAt(0)
+    await alertAt(4)
+    expect(createNotifications).toHaveBeenCalledTimes(1)
+    await alertAt(5)
+    await alertAt(30)
+    expect(createNotifications).toHaveBeenCalledTimes(2)
+  })
+
   it("never throws at its caller", async () => {
     const broken = {
       resolve: (name: string) => {

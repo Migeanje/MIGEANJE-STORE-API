@@ -229,6 +229,55 @@ describe("classify", () => {
       expect(kinds(report)).toEqual(["refund_rejected"])
     })
 
+    it.each([
+      ["one completion for two rejections", [1000, 1000], 1000],
+      ["a completion of another amount", [1000], 1500],
+      ["a smaller completion", [2000], 1000],
+    ])("asks to check after %s", (_name, amounts, completed) => {
+      const report = text({
+        charges: [charge("chr_1", { amountRefunded: completed })],
+        refunds: [
+          ...amounts.map((amountCents, index) => ({
+            ...rejected(`ref_${index}`, 50 - index),
+            amountCents,
+          })),
+          refund({ id: "ref_9", amountCents: completed }),
+        ],
+      })
+      expect(report).not.toContain("todo en orden")
+      expect(report).toContain("antes de devolver nada")
+      expect(report).not.toContain("devuélvelo")
+    })
+
+    it("keeps a rejected refund larger than the pending one", () => {
+      const report = one(order(["chr_1"]), {
+        refunds: [
+          { ...rejected("ref_1", 50), amountCents: 10000 },
+          refund({ id: "ref_2", amountCents: 1000, status: "pendiente" }),
+        ],
+      })
+      expect(report.items).toMatchObject([
+        { kind: "refund_rejected", amountCents: 10000, checkFirst: true },
+      ])
+    })
+
+    it("asks to check when the charge shows a refund the list lacks", () => {
+      const report = text({
+        charges: [charge("chr_1", { amountRefunded: 1000 })],
+        refunds: [rejected("ref_1", 50)],
+      })
+      expect(report).toContain("antes de devolver nada")
+      expect(report).not.toContain("devuélvelo")
+    })
+
+    it("asks to check when the charge of a rejected refund is unknown", () => {
+      const report = writeReport(
+        classify(facts({ refunds: [rejected("ref_1", 50)] })),
+        NOW,
+      )
+      expect(report).toContain("antes de devolver nada")
+    })
+
     it("lists a canceled order with a rejected refund once", () => {
       const report = one(order(["chr_1"], true), {
         refunds: [refund({ status: "rechazado" })],

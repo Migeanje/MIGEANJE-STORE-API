@@ -1,6 +1,5 @@
 import { createRequire } from "node:module"
-import { config } from "../../../jobs/daily-payment-report"
-import { isReportTime } from "../schedule"
+import { isReportTime, REPORT_CRON } from "../schedule"
 
 /** The cron parser the workflow engine itself uses. */
 const engineRequire = () => {
@@ -14,7 +13,7 @@ const END = new Date("2026-12-27T00:00:00.000Z")
 
 /** The report instants of three days on a server in `tz`. */
 const reports = (tz?: string) => {
-  const ticks = CronExpressionParser.parse(config.schedule, {
+  const ticks = CronExpressionParser.parse(REPORT_CRON, {
     currentDate: START,
     ...(tz ? { tz } : {}),
   })

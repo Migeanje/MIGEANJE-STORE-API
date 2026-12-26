@@ -62,12 +62,6 @@ const URGENCY: ItemKind[] = [
   "unchecked",
 ]
 
-const REFUND_KINDS = {
-  pendiente: "refund_pending",
-  rechazado: "refund_rejected",
-  unknown: "refund_unknown",
-} as const
-
 const REFUND_PROBLEMS = new Set([
   "refunds_unread",
   "refunds_partial",
@@ -139,28 +133,42 @@ export function classify(facts: Facts): Report {
       })),
     ) === "fully_refunded"
 
-  /** A rejected refund that another one of the same charge made good or retries. */
-  const isReplaced = (rejected: ReportRefund) => {
-    const own = refundsOf(rejected.chargeId)
-    if (
-      own.some(({ status }) => status === "pendiente" || status === "unknown")
-    ) {
-      return true
-    }
-    const later = own.filter((other) => other.createdAt >= rejected.createdAt)
-    const madeGood = later
-      .filter(({ status }) => status === "completa")
-      .reduce((sum, { amountCents }) => sum + amountCents, 0)
-    return (
-      madeGood >= rejected.amountCents ||
-      // Of several rejected attempts, only the last one is listed.
-      later.some(
-        (other) =>
-          other.status === "rechazado" &&
-          other.amountCents === rejected.amountCents &&
-          (other.createdAt > rejected.createdAt || other.id > rejected.id),
+  /**
+   * What the rejected refunds of a charge leave to do. Culqi does not say which
+   * refund retries which, so each rejection needs its own later completion of
+   * the same amount; anything less clear is for the owner to check.
+   */
+  const rejectionOf = (chargeId: string) => {
+    const own = refundsOf(chargeId)
+    const rejected = own
+      .filter(({ status }) => status === "rechazado")
+      .sort((a, b) => a.createdAt - b.createdAt)
+    const completed = own.filter(({ status }) => status === "completa")
+    const free = new Set(completed)
+    const left = rejected.filter((refund) => {
+      const retry = [...free].find(
+        ({ amountCents, createdAt }) =>
+          amountCents === refund.amountCents && createdAt >= refund.createdAt,
       )
+      return !retry || !free.delete(retry)
+    })
+    const openCents = own
+      .filter(({ status }) => status === "pendiente" || status === "unknown")
+      .reduce((sum, { amountCents }) => sum + amountCents, 0)
+    const largest = left.reduce<ReportRefund | undefined>(
+      (found, refund) =>
+        found && found.amountCents > refund.amountCents ? found : refund,
+      undefined,
     )
+    // A pending refund may well be the retry.
+    if (!largest || openCents >= largest.amountCents) return undefined
+    const clear =
+      left.length === 1 &&
+      openCents === 0 &&
+      !completed.some(({ createdAt }) => createdAt >= rejected[0].createdAt) &&
+      charges.has(chargeId) &&
+      !moneyOf(chargeId).checkFirst
+    return { refund: largest, clear }
   }
 
   const items: ReportItem[] = []
@@ -231,25 +239,37 @@ export function classify(facts: Facts): Report {
 
   // One charge, one instruction: what to do with it already covers its refunds.
   const listed = new Set(items.map((item) => item.chargeId))
-  for (const refund of refunds) {
-    if (refund.status === "completa" || listed.has(refund.chargeId)) continue
-    const charge = charges.get(refund.chargeId)
-    if (charge && settled(charge)) continue
-    if (refund.status === "rechazado" && isReplaced(refund)) continue
+  for (const chargeId of new Set(refunds.map((refund) => refund.chargeId))) {
+    const charge = charges.get(chargeId)
+    if (listed.has(chargeId) || (charge && settled(charge))) continue
     const orderNumber =
-      canceled.get(refund.chargeId)?.orderNumber ??
-      orderOf(checkouts.get(refund.chargeId))?.number
-    items.push({
-      kind: REFUND_KINDS[refund.status],
-      chargeId: refund.chargeId,
-      amountCents: refund.amountCents,
-      currency: charge?.currency,
-      at: refund.createdAt,
-      returnedCents: 0,
-      openRefund: refund.status !== "rechazado",
-      ...(refundsKnown ? {} : { checkFirst: true as const }),
-      ...(orderNumber ? { orderNumber } : {}),
-    })
+      canceled.get(chargeId)?.orderNumber ??
+      orderOf(checkouts.get(chargeId))?.number
+    const push = (refund: ReportRefund, kind: ItemKind, checkFirst: boolean) =>
+      items.push({
+        kind,
+        chargeId,
+        amountCents: refund.amountCents,
+        currency: charge?.currency,
+        at: refund.createdAt,
+        returnedCents: 0,
+        openRefund: refund.status !== "rechazado",
+        ...(checkFirst ? { checkFirst: true as const } : {}),
+        ...(orderNumber ? { orderNumber } : {}),
+      })
+
+    const rejection = rejectionOf(chargeId)
+    if (rejection) {
+      push(rejection.refund, "refund_rejected", !rejection.clear)
+      continue
+    }
+    for (const refund of refundsOf(chargeId)) {
+      if (refund.status === "pendiente") {
+        push(refund, "refund_pending", !refundsKnown)
+      } else if (refund.status === "unknown") {
+        push(refund, "refund_unknown", !refundsKnown)
+      }
+    }
   }
 
   items.sort(

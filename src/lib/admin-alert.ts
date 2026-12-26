@@ -1,6 +1,8 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
-import { oncePerHour } from "./throttle"
+import { allowAgainIn, oncePerHour } from "./throttle"
+
+const RETRY_AFTER_MS = 5 * 60 * 1000
 
 /**
  * The owner's alert channel (ADR 0009 M33, L51). `text` is plain text in
@@ -25,18 +27,20 @@ export const sendAdminAlert = async (
 
 /**
  * Sends `text` at most once per hour per `cause` and per process, without
- * making the caller wait or fail. A failed delivery is logged and is not
- * retried before the next hour.
+ * making the caller wait or fail. A failed delivery is logged, and the cause may
+ * alert again 5 minutes later.
  */
 export const alertOncePerHour = (
   container: MedusaContainer,
   cause: string,
   text: string,
 ): void => {
-  if (!oncePerHour(`owner-alert:${cause}`)) {
+  const key = `owner-alert:${cause}`
+  if (!oncePerHour(key)) {
     return
   }
   sendAdminAlert(container, { text }).catch((error: unknown) => {
+    allowAgainIn(key, RETRY_AFTER_MS)
     container
       .resolve(ContainerRegistrationKeys.LOGGER)
       .error(

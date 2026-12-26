@@ -16,9 +16,15 @@ const scope = {
     name === "notification" ? { createNotifications } : logger,
 }
 
-const up = { eval: async () => [1, 1, 1] } as unknown as Redis
+const up = {
+  eval: async () => [1, 1, 1],
+  ping: async () => "PONG",
+} as unknown as Redis
 const down = {
   eval: async () => {
+    throw new Error("down")
+  },
+  ping: async () => {
     throw new Error("down")
   },
 } as unknown as Redis
@@ -112,42 +118,62 @@ describe("Redis down for cart completions (P37)", () => {
     expect(next).toHaveBeenCalledWith()
   }
 
-  const succeed = async () => {
+  const minutes = (count: number) =>
+    jest.advanceTimersByTimeAsync(count * 60_000)
+
+  beforeEach(() => {
+    jest.restoreAllMocks()
+    jest.useFakeTimers({
+      now: clock,
+      doNotFake: ["setImmediate", "nextTick", "queueMicrotask"],
+    })
+  })
+
+  afterEach(async () => {
+    // Redis answers: the watch ends.
     setRedisClient(up)
-    await complete()
+    await minutes(2)
+    jest.useRealTimers()
+  })
+
+  it("alerts once per hour after 5 minutes, even with a single attempt", async () => {
     setRedisClient(down)
-  }
-
-  it("alerts only after more than 5 minutes of failures, once per hour", async () => {
-    await succeed()
     await complete()
-    at(5)
-    await complete()
+    await minutes(5)
     expect(sent()).toEqual([])
-
-    at(5.1)
-    await complete()
-    at(30)
-    await complete()
+    await minutes(1)
     expect(sent()).toEqual([OUTAGE_TEXT])
-    expect(logger.error).toHaveBeenCalledTimes(4)
-
-    at(66)
     await complete()
+    await minutes(50)
+    expect(sent()).toEqual([OUTAGE_TEXT])
+    await minutes(15)
     expect(sent()).toEqual([OUTAGE_TEXT, OUTAGE_TEXT])
   })
 
-  it("starts counting again after a success", async () => {
-    await succeed()
+  it("says nothing about two short failures hours apart", async () => {
+    setRedisClient(down)
     await complete()
-    at(4)
-    await succeed()
-    at(8)
+    setRedisClient(up)
+    await minutes(180)
+    setRedisClient(down)
     await complete()
+    await minutes(3)
+    setRedisClient(up)
+    await minutes(10)
     expect(sent()).toEqual([])
+  })
 
-    at(14)
+  it("starts counting again after a completion that was counted", async () => {
+    setRedisClient(down)
     await complete()
+    await minutes(4)
+    setRedisClient(up)
+    await complete()
+    setRedisClient(down)
+    await complete()
+    await minutes(5)
+    expect(sent()).toEqual([])
+    await minutes(1)
     expect(sent()).toEqual([OUTAGE_TEXT])
   })
 })

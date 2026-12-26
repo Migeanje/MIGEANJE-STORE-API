@@ -3,12 +3,18 @@ import {
   type CulqiSimulator,
   startCulqiServer,
 } from "../../../../integration-tests/support/culqi-server"
-import dailyPaymentReport from "../../../jobs/daily-payment-report"
+import dailyPaymentReport, { config } from "../../../jobs/daily-payment-report"
+import { REPORT_CRON } from "../../../lib/payment-report/schedule"
 import { runPaymentReport } from "../run"
 
 const mockSend = jest.fn()
 jest.mock("../../../lib/admin-alert", () => ({
   sendAdminAlert: (...args: unknown[]) => mockSend(...args),
+}))
+
+const mockRun = jest.fn()
+jest.mock("../payment-report", () => ({
+  paymentReportWorkflow: () => ({ run: mockRun }),
 }))
 
 const PORT = 47915
@@ -428,18 +434,57 @@ describe("runPaymentReport", () => {
   })
 
   it("still says something when building the report breaks", async () => {
-    // A display id that does not fit the order number format.
-    checkout("a", { canceled: true })
-    store.orders[0].display_id = 1_000_000
-    store.orders[0].canceled_at = "not a date"
-    const text = await sent()
-    expect(text).toMatch(/^(🟠|🔴) REPORTE INCOMPLETO/)
-    expect(logger.error).toHaveBeenCalled()
+    const broken = {
+      resolve: (key: string) => {
+        if (key === ContainerRegistrationKeys.QUERY) throw new Error("no query")
+        return logger
+      },
+    } as never
+    await runPaymentReport(broken, { now })
+    expect(mockSend.mock.calls[0][1].text).toMatch(
+      /^🔴 REPORTE INCOMPLETO.*no pude armar el reporte/,
+    )
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining("payment_report_failed"),
+    )
   })
 
   describe("the job", () => {
+    beforeEach(() => mockRun.mockReset().mockResolvedValue(undefined))
+
     const run = (time: string) =>
       dailyPaymentReport(container, { scheduledFor: new Date(time) })
+
+    it("ticks on the schedule that was proven to hit 09:00 Lima", () => {
+      expect(config.schedule).toBe(REPORT_CRON)
+    })
+
+    it("tries again on the next ticks when Telegram fails, then stops", async () => {
+      mockRun.mockRejectedValueOnce(new Error("Telegram is down"))
+      await run("2026-12-10T14:00:00.000Z")
+      await run("2026-12-10T14:15:00.000Z")
+      await run("2026-12-10T14:30:00.000Z")
+      expect(mockRun).toHaveBeenCalledTimes(2)
+    })
+
+    it("gives up after four retries, until the next day", async () => {
+      mockRun.mockRejectedValue(new Error("Telegram is down"))
+      for (const time of [
+        "14:00",
+        "14:15",
+        "14:30",
+        "14:45",
+        "15:00",
+        "15:15",
+      ]) {
+        await run(`2026-12-11T${time}:00.000Z`)
+      }
+      expect(mockRun).toHaveBeenCalledTimes(5)
+      await run("2026-12-12T14:00:00.000Z")
+      expect(mockRun).toHaveBeenCalledTimes(6)
+      mockRun.mockReset().mockResolvedValue(undefined)
+      await run("2026-12-12T14:15:00.000Z")
+    })
 
     it("does nothing outside 09:00 Lima", async () => {
       await run("2026-12-25T09:00:00.000Z")

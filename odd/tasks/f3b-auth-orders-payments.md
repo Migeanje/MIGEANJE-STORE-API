@@ -44,7 +44,7 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T5c — Provider `pp_culqi_culqi` (M10–M12, M16, M18, M19, M23), its config, and region Perú in the seed and `seed-check`. Route: delegated, after T5a. Evidence: L45.
   - [x] T5d — Cart checkout tests against the simulated server, and the runtime spikes marked in L42. Route: delegated, after T5b and T5c. Evidence: L46.
   - [x] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
-- [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Design: L51. Units:
+- [x] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Design: L51. Units:
   - [x] T6a — Telegram channel (M33): `admin-alert` notification provider, its config, `sendAdminAlert`, and the immediate alerts of P13 and P37. Route: delegated (Writer trigger (a): parallel with T6b). Evidence: L52.
   - [x] T6b — Daily report (M20, M21): reads Culqi and Medusa, classifies, writes the message, job at 09:00 Lima. Route: delegated (as T6a). Evidence: L53.
   - [x] T6c — A real test message to `#pagos`, with the owner's permission. Route: inline. Evidence: L54.
@@ -106,7 +106,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P51 (T5 provider review, R3-001) — A cancel whose refund is `Pendiente` and is later rejected still covers the refund that follows it. The daily report lists refunds that are not `Completa` (T6).
 - P52 (T5 checkout review, R3-001/R3-002/R2-002/R2-003) — Test quality in `culqi-checkout.spec.ts`: the concurrent-completion test catches a missing cart lock only in about half the runs; two waits have no deadline; an unexplained 12; the refund sum is written twice.
 - P53 (T6b) — Known limits of the daily report: an orphan or duplicate charge leaves the list after 48 hours; a server that is down at 09:00 Lima sends no report and does not catch up; a refund recorded only in Medusa, on an order that is not canceled, is not detected; two server instances with the in-memory workflow engine would each send a report (with P36).
-- P54 (T6 verifier, A3/A4) — When Telegram fails at 09:00, the report is only logged and not retried. A refund that is not `Completa` leaves the report after 30 days, although M21 says every one.
+- P54 (T6 verifier and review) — The report retries every 15 minutes until 10:00 when Telegram fails (L55); after that, that day has no report. A refund that is not `Completa` leaves the report after 30 days, although M21 says every one.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -467,3 +467,13 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Real channel (T6c):** with the owner's permission, 9 sample messages marked PRUEBA reached the private channel `pagos` through `sendAdminAlert`; the owner confirmed all nine.
   - **RED → GREEN:** 48 tests failing → unit 726 on the affected paths, HTTP `payment-report.spec.ts` 7/7, lint 0, typecheck 0.
   - **Risk:** item 6 is covered by tests; no high-risk item beyond L52 and L53.
+- L55 (2026-12-25) — T6 recheck, native review and its one bounded correction.
+  - **Recheck (odd-verify)** on `e89ede5`: B1, B2, A1, A2 and A5 closed; unit 1059, `payment-report` 7/7, `checkout-guards` 12/12. One regression of the fix: one completed refund could cancel two rejected ones and leave a green report.
+  - **Native review in three parts** (owner granted each): alerts `review-56b9c4505db40ebf` and sending `review-3293c02eba7ff49d` approved and acknowledged; classes `review-d6e0667ce4964692` asked for one correction: a refund item said "devuélvelo" when the charge already showed the money returned.
+  - **Correction (parent, test-first, 12 tests RED → GREEN):**
+    - each rejected refund needs its own later completion of the same amount; anything less clear asks the owner to check before returning money;
+    - the Redis outage alert watches Redis every minute, so two short failures hours apart no longer count as one outage, and a single attempt during a long one does alert;
+    - an alert that was not delivered may be sent again after 5 minutes;
+    - the daily report is tried again every 15 minutes until 10:00 when Telegram fails.
+  - **Checks:** unit 1070, `payment-report` and `checkout-guards` 19/19 over HTTP, lint 0, typecheck 0.
+  - **Owner decision on the colors:** text color is not possible in the Bot API (checked in its documentation); bold titles and a colored button were offered and declined, verbatim: "dejalo como esta".

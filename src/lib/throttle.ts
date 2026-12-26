@@ -107,6 +107,11 @@ const toCount = (value: unknown): number => {
   return parsed
 }
 
+/** Resolves when Redis answers; throws `ThrottleUnavailableError` otherwise. */
+export const pingStore = async (): Promise<void> => {
+  await run((redis) => redis.ping())
+}
+
 /** Current hits for each rule, in order. Missing or expired keys count 0. */
 export const count = async (rules: ThrottleRule[]): Promise<number[]> => {
   if (rules.length === 0) {
@@ -209,6 +214,15 @@ export const oncePerHour = (key: string, now: number = Date.now()): boolean => {
   }
   lastAdmitted.set(key, now)
   return true
+}
+
+/** Lets `key` through again after `waitMs` instead of the rest of its hour. */
+export const allowAgainIn = (
+  key: string,
+  waitMs: number,
+  now: number = Date.now(),
+): void => {
+  lastAdmitted.set(key, now - ONE_HOUR_MS + waitMs)
 }
 
 /**
