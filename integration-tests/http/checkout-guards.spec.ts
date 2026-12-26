@@ -1,3 +1,5 @@
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import type { IPaymentModuleService } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
 import {
@@ -18,6 +20,35 @@ jest.setTimeout(180 * 1000)
 // variables are set here. Jest gives each test file its own copy of process.env.
 process.env.REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379"
 process.env.STOREFRONT_SERVER_SECRET = "checkout-guards-test-secret"
+
+// A simulated Telegram on loopback that always fails. The variables replace any
+// real ones from `.env` before the configuration is loaded.
+const telegramMessages: { chat_id: string; text: string }[] = []
+const telegram = createServer((req, res) => {
+  let raw = ""
+  req.on("data", (chunk) => {
+    raw += chunk
+  })
+  req.on("end", () => {
+    telegramMessages.push(JSON.parse(raw))
+    res.writeHead(500, { "content-type": "application/json" })
+    res.end(JSON.stringify({ ok: false }))
+  })
+})
+
+// Registered before the runner's own hook, which loads the configuration.
+beforeAll(async () => {
+  await new Promise<void>((done) => telegram.listen(0, "127.0.0.1", done))
+  const { port } = telegram.address() as AddressInfo
+  process.env.TELEGRAM_API_URL = `http://127.0.0.1:${port}`
+  process.env.TELEGRAM_BOT_TOKEN = "123456:checkout-guards-test-token"
+  process.env.TELEGRAM_PAYMENTS_CHAT_ID = "-1000000000001"
+})
+
+afterAll(async () => {
+  telegram.closeAllConnections()
+  await new Promise((done) => telegram.close(done))
+})
 
 const CAP_MESSAGE =
   "Hiciste muchos intentos de pago. Vuelve a intentarlo en una hora."
@@ -313,6 +344,30 @@ medusaIntegrationTestRunner({
             down.disconnect()
             error.mockRestore()
           }
+        })
+      })
+
+      describe("owner alerts (M33, P13)", () => {
+        it("sends the alert to Telegram and completes the cart although it fails", async () => {
+          const cartId = await newCart()
+          await createSession(cartId)
+
+          const response = await complete(cartId, {
+            "x-storefront-secret": "checkout-guards-test-secret",
+          })
+
+          expect(response.status).toBe(200)
+          expect(response.data.type).toBe("order")
+          const deadline = Date.now() + 10_000
+          while (telegramMessages.length === 0 && Date.now() < deadline) {
+            await new Promise((done) => setTimeout(done, 50))
+          }
+          expect(telegramMessages).toEqual([
+            {
+              chat_id: "-1000000000001",
+              text: expect.stringContaining("sin una IP de cliente válida"),
+            },
+          ])
         })
       })
 

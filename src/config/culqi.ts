@@ -9,6 +9,9 @@ import { STOREFRONT_SECRET_ENV } from "./storefront"
  *   development and test run with no Culqi provider; production refuses to boot.
  * - `CULQI_LIVE_ENABLED=true` (exactly) is needed for an `sk_live_` key.
  * - `CULQI_API_URL` points at a simulated Culqi on this machine.
+ * - A test process (`NODE_ENV=test` or Jest) uses Culqi only through it, as if
+ *   there were no key otherwise: `loadEnv` also reads `.env`, and no test may
+ *   reach the real API with the owner's key.
  * - Yape has no variable: it stays off (ADR 0009, M23).
  */
 export type CulqiEnv = {
@@ -17,6 +20,8 @@ export type CulqiEnv = {
   CULQI_LIVE_ENABLED?: string
   CULQI_API_URL?: string
   STOREFRONT_SERVER_SECRET?: string
+  /** Set by Jest in every worker. */
+  JEST_WORKER_ID?: string
 }
 
 export type CulqiModuleConfig = {
@@ -35,7 +40,9 @@ export const culqiSetup = (
   logError: (message: string) => void = console.error,
 ): { modules: CulqiModuleConfig[] } => {
   const secretKey = env.CULQI_SECRET_KEY?.trim()
-  if (!secretKey) {
+  const baseUrl = env.CULQI_API_URL?.trim() || undefined
+  const underTest = env.NODE_ENV === "test" || Boolean(env.JEST_WORKER_ID)
+  if (!secretKey || (underTest && !baseUrl)) {
     if (env.NODE_ENV === "production") {
       throw new MedusaError(
         MedusaError.Types.INVALID_DATA,
@@ -46,7 +53,6 @@ export const culqiSetup = (
   }
 
   const liveEnabled = env.CULQI_LIVE_ENABLED === "true"
-  const baseUrl = env.CULQI_API_URL?.trim() || undefined
   const options = {
     secretKey,
     liveEnabled,
@@ -74,4 +80,21 @@ export const culqiSetup = (
       },
     ],
   }
+}
+
+/**
+ * The validated key and address for code outside the provider (the daily
+ * payment report). `undefined` when no Culqi provider is registered.
+ */
+export const culqiClientOptions = (
+  env: CulqiEnv,
+): { secretKey: string; baseUrl?: string } | undefined => {
+  // The boot already logged the warnings.
+  const provider = culqiSetup(env, () => {}).modules[0]?.options.providers[0]
+  if (!provider) return undefined
+  const { secretKey, baseUrl } = provider.options as {
+    secretKey: string
+    baseUrl?: string
+  }
+  return { secretKey, ...(baseUrl ? { baseUrl } : {}) }
 }

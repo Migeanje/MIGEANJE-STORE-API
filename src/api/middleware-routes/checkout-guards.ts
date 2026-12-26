@@ -13,6 +13,11 @@ import {
   throttleKey,
   warnOncePerHour,
 } from "../../lib/throttle"
+import {
+  alertStorefrontDefect,
+  cartCapAnswered,
+  cartCapUnavailable,
+} from "./owner-alerts"
 
 /**
  * Guards around cart completion (ADR 0005 decision 4, ADR 0009 M13).
@@ -57,6 +62,7 @@ export const capCartCompletion = async (
         "Cart completion: a storefront request carried no usable client IP; counting per cart only",
         logger,
       )
+      alertStorefrontDefect(req.scope)
     }
 
     const rules: ThrottleRule[] = [
@@ -75,7 +81,9 @@ export const capCartCompletion = async (
     }
 
     try {
-      if (!(await reserve(rules)).reserved) {
+      const { reserved } = await reserve(rules)
+      cartCapAnswered()
+      if (!reserved) {
         return res.status(429).json({
           code: "throttled",
           type: "too_many_requests",
@@ -89,6 +97,7 @@ export const capCartCompletion = async (
       logger.error(
         "Throttle store unavailable; cart completion allowed without the attempt cap (fail open)",
       )
+      cartCapUnavailable(req.scope)
     }
     return next()
   } catch (error) {

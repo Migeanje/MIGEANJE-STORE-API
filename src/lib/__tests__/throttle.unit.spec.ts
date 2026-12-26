@@ -5,6 +5,7 @@ import {
   clear,
   count,
   isOverLimit,
+  oncePerHour,
   recordHit,
   release,
   reserve,
@@ -242,6 +243,16 @@ describe("throttle", () => {
       await expect(recordHit([rule("k")])).rejects.toBeInstanceOf(
         ThrottleUnavailableError,
       )
+    })
+  })
+
+  describe("oncePerHour", () => {
+    it("admits a key once per hour, each key on its own", () => {
+      const t0 = 10_000
+      expect(oncePerHour("once-a", t0)).toBe(true)
+      expect(oncePerHour("once-a", t0 + 59 * 60_000)).toBe(false)
+      expect(oncePerHour("once-b", t0)).toBe(true)
+      expect(oncePerHour("once-a", t0 + 60 * 60_000)).toBe(true)
     })
   })
 

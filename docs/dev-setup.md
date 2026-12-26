@@ -116,6 +116,9 @@ STOREFRONT_SERVER_SECRET=<third-long-random-string>
 # CULQI_SECRET_KEY=sk_test_<key>
 # CULQI_API_URL=http://localhost:<port>
 # CULQI_LIVE_ENABLED=true
+# Optional in development, both or neither; required in production:
+# TELEGRAM_BOT_TOKEN=<bot-token>
+# TELEGRAM_PAYMENTS_CHAT_ID=<chat-id>
 SEED_DEMO_PASSWORD=<demo-password>
 ```
 
@@ -124,6 +127,8 @@ SEED_DEMO_PASSWORD=<demo-password>
 - `STOREFRONT_URL` is the base of the links in verification and password-reset emails. Production requires an `https` URL.
 - `STOREFRONT_SERVER_SECRET` is the credential the storefront server sends in `x-storefront-secret`. Only requests carrying it may forward the customer's IP in `X-Forwarded-For` (decision D9). Without it, every request is counted by its own address. The storefront uses the same value. Production requires at least 32 characters (`src/config/storefront.ts`).
 - `RESEND_API_KEY` and `RESEND_FROM` send customer emails through Resend. Set both or neither. Without them, development logs emails through the local notification provider. Production refuses to boot without them.
+- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_PAYMENTS_CHAT_ID` send the owner's alerts (channel `admin-alert`) to a Telegram chat through the Bot API (`src/config/notification.ts`). Set both or neither. Without them, development logs the alerts through the local notification provider. Production refuses to boot without them. With them in `.env`, the development server posts real messages to that chat.
+- `TELEGRAM_API_URL` points at a simulated Telegram. Only `localhost` or a loopback address is accepted, never in production. The integration tests load `.env` as well as `.env.test`, so under `NODE_ENV=test` the Telegram provider is registered only with this variable set; otherwise alerts are logged. Leave it unset to reach the real API from development or production.
 - `CULQI_SECRET_KEY` registers the Culqi payment provider `pp_culqi_culqi` (`src/config/culqi.ts`). Without it, development and test run without Culqi payments, and production refuses to boot. It must start with `sk_test_` or `sk_live_`. The seed's `setup` layer adds the provider to the Perú region when it is registered, so run it again after setting the key. `seed-check.ts` fails while that region has any other payment provider, such as `pp_system_default`, because an order could be completed without paying; remove it in the admin.
 - `CULQI_LIVE_ENABLED` must be exactly `true` to accept an `sk_live_` key. Turn it on only when `STOREFRONT_SERVER_SECRET` and client IP forwarding are in place; the boot logs an error otherwise.
 - `CULQI_API_URL` points the provider at a simulated Culqi. Only `localhost` or a loopback address (`127.0.0.1`, `[::1]`) is accepted, never with a live key or in production. Leave it unset to reach the real API.

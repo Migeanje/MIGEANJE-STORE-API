@@ -38,13 +38,16 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T4a — Pure ADR 0003 projection in `src/lib/order-status.ts`: status, timeline and refunds. A procurement-items seam stays empty until F3c. Route: delegated (odd-worker). Commit `33f755e`.
   - [x] T4b — Loader and tracking: Query fields, core-flows `getLastPaymentStatus` and `getLastFulfillmentStatus`, then T4a. Extends `POST /store/order-tracking` with `status`, `timeline` and `refunds`. Route: delegated, after T4a. Commit `d6ac085`.
   - [x] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder. Commit `c56cf68`.
-- [ ] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false). Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. M17 is not needed (S1 holds, L42). Design: L42. Units:
+- [x] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false). Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. M17 is not needed (S1 holds, L42). Design: L42. Units:
   - [x] T5a — Culqi core in `src/lib/culqi` (no Medusa imports): HTTP client, céntimos converter, answer classifier, decline map, charge and refund lookup; plus the simulated Culqi server for tests. Route: delegated (Writer trigger (a): parallel with T5b). Evidence: L43.
   - [x] T5b — Checkout guards: attempt cap (M13), payment-session binding, `validate` hook (M14). Route: delegated (as T5a). Evidence: L44.
   - [x] T5c — Provider `pp_culqi_culqi` (M10–M12, M16, M18, M19, M23), its config, and region Perú in the seed and `seed-check`. Route: delegated, after T5a. Evidence: L45.
   - [x] T5d — Cart checkout tests against the simulated server, and the runtime spikes marked in L42. Route: delegated, after T5b and T5c. Evidence: L46.
   - [x] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
-- [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Route: to be decided.
+- [x] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Design: L51. Units:
+  - [x] T6a — Telegram channel (M33): `admin-alert` notification provider, its config, `sendAdminAlert`, and the immediate alerts of P13 and P37. Route: delegated (Writer trigger (a): parallel with T6b). Evidence: L52.
+  - [x] T6b — Daily report (M20, M21): reads Culqi and Medusa, classifies, writes the message, job at 09:00 Lima. Route: delegated (as T6a). Evidence: L53.
+  - [x] T6c — A real test message to `#pagos`, with the owner's permission. Route: inline. Evidence: L54.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
 
 ## Pending (R14)
@@ -62,7 +65,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P10 (T2d) — The Resend provider is proven only against a mocked HTTP call. A real send needs `RESEND_API_KEY`, `RESEND_FROM` and a verified sending domain (F5).
 - P11 (T2 verifier, A1) — Admin sign-in (`/auth/user/emailpass`) is not throttled; ADR 0004 point 8 and M4 cover customers only. Decide whether admins get the same limits.
 - P12 (T2 verifier, A3) — IPv6 clients are keyed per full address, so a /64 can rotate addresses past the per-IP counters. Keying IPv6 by /64 is the usual fix.
-- P13 (T2 verifier, A4) — The "credential without a valid forwarded IP" alert only logs until the Telegram channel exists (T6).
+- ~~P13~~ (done in L52) (T2 verifier, A4) — The "credential without a valid forwarded IP" alert only logs until the Telegram channel exists (T6).
 - P14 (G1 review, R4-001) — The shared Redis client swallows connection errors without logging them, so a fail-closed outage leaves no cause in the logs.
 - P15 (G1 review, R3-001) — The `client-ip` "secret missing" test never exercises the missing-secret path, because the helper's default argument swallows `undefined`.
 - P16 (G1 review, R3-002) — IPv6 normalization only lowercases and strips the zone, so different spellings of one address produce different keys. Merge with P12.
@@ -86,7 +89,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P34 (T4 review, R2-002) — `buildOrderView` casts a partial object to `OrderDetailDTO` to call the core-flows status helpers. A Medusa upgrade that reads a new field would fail silently. Tie the cast to `ORDER_VIEW_FIELDS`, or test the helpers on a full order.
 - P35 (T4 correction review, R2-001/R3-001/R2-002) — In `order-views.unit.spec.ts` (~171–185), `expect(calls).toHaveLength(calls.length ? 1 : 0)` is tautological; assert exactly one light read per case. The two casts in `confirmation-lookup.ts` are not tied to `CREDENTIAL_FIELDS`.
 - P36 (T5 map) — The cart-completion lock is in memory, per process. Two API processes (a rolling deploy, or horizontal scaling) would share no lock. Before running more than one process, add the Redis locking module. Owner decision in F5, because completions would then stop when Redis is down.
-- P37 (T5b) — With Redis down, the attempt cap logs an error on every completion, but nothing alerts the owner after 5 minutes (ADR 0005 decision 4). Wire it to the Telegram channel in T6, with P13.
+- ~~P37~~ (done in L52) (T5b) — With Redis down, the attempt cap logs an error on every completion, but nothing alerts the owner after 5 minutes (ADR 0005 decision 4). Wire it to the Telegram channel in T6, with P13.
 - P38 (T5c) — Double-charge paths that code alone cannot close; all need the sandbox or an owner decision before live keys: (a) a retry before Culqi lists the first charge, when the process died or the session was replaced, so no `unknown` state exists (S5); (b) two API processes (P36); (c) a customer who starts a new cart after an `unknown` outcome, because it has another payment collection (the daily report lists the first charge as `orphan`); (d) Culqi omitting `metadata` in both the list and the detail; (e) clock skew above 5 minutes.
 - P39 (T5c, T5 verifier) — Overlapping refunds of one charge wait their turn (L48), but only within one process. With two API processes, or a `medusa exec` script that refunds, they could again leave Medusa showing a refund Culqi never made. Merge with P36. Also: canceling an order while one of its refunds runs returns all the money but may answer 400 "already has an existing active order change"; canceling again works.
 - P40 (T5c) — A cart whose collection has more than 500 newer Culqi charges cannot be charged (page limit), and a first charge for another amount keeps that cart `unknown` until it is refunded.
@@ -102,6 +105,8 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P50 (T5 core review, R4-003) — An answer that is not JSON loses its HTTP status, so the log cannot tell a firewall page from a garbled answer.
 - P51 (T5 provider review, R3-001) — A cancel whose refund is `Pendiente` and is later rejected still covers the refund that follows it. The daily report lists refunds that are not `Completa` (T6).
 - P52 (T5 checkout review, R3-001/R3-002/R2-002/R2-003) — Test quality in `culqi-checkout.spec.ts`: the concurrent-completion test catches a missing cart lock only in about half the runs; two waits have no deadline; an unexplained 12; the refund sum is written twice.
+- P53 (T6b) — Known limits of the daily report: an orphan or duplicate charge leaves the list after 48 hours; a server that is down at 09:00 Lima sends no report and does not catch up; a refund recorded only in Medusa, on an order that is not canceled, is not detected; two server instances with the in-memory workflow engine would each send a report (with P36).
+- P54 (T6 verifier and review) — The report retries every 15 minutes until 10:00 when Telegram fails (L55); after that, that day has no report. A refund that is not `Completa` leaves the report after 30 days, although M21 says every one.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -431,3 +436,44 @@ Findings that appear after a slice's single review round (plus one correction) l
     - two missing rows in the ADR 0005 amendments.
   - The rest → P48–P52.
   - **Risk:** items 1 and 4.
+- L51 (2026-12-25) — T5 closed: full HTTP suite 20 / 239, unit 866; PR #16 opened. T6 prepared locally on `feat/f3b-payment-report`, on top of `feat/f3b-culqi`, while PR #16 is open (#604). The owner created the bot and the private channel `pagos`; the bot reads the channel (checked by the owner with `getUpdates`), posting is not proven yet (T6c). Design:
+  - **Contract between the units:** `sendAdminAlert(container, { text })` in `src/lib/admin-alert.ts` sends through the Notification Module (`channel: "admin-alert"`) and throws when the message is not delivered. Messages are plain text in Spanish and hold no personal data: no email, name, address, document, phone or card.
+  - **Variables:** `TELEGRAM_BOT_TOKEN` and `TELEGRAM_PAYMENTS_CHAT_ID`, set together. Without them, development and tests log the alert locally; production refuses to boot, because nobody would see a duplicate charge. The token is part of Telegram's URL, so no error or log may show the URL.
+  - **The report refunds nothing** and writes nothing at Culqi or in Medusa (M20).
+  - **Window:** charges of the last 48 hours that carry `metadata.medusa_session_id`. Charges younger than 30 minutes are left for the next report, because a completion may be running; the 48-hour window sees them again.
+  - **Classes:** `matched`, an order's payment holds the charge; `duplicate`, the order of that checkout was paid by another charge; `orphan`, no order, or an order without payment (P43); `unresolved`, the checkout cannot be found. A charge that Culqi shows as fully refunded with `Completa` needs no action.
+  - **Also listed:** refunds that are not `Completa` (M21, P51) and canceled orders whose charge was not returned in full (P47).
+  - **A silent failure is the worst outcome:** the report is sent every day, also with nothing to do. When Culqi or Medusa cannot be read in full, the message says the report is incomplete instead of showing zeros.
+- L52 (2026-12-25) — The owner squash-merged PR #16 (`9fcf0a1`, tree equal to the T5 tip; CI pass). `feat/f3b-payment-report` was reparented onto it. T6a done (odd-worker); the parent read the code.
+  - **Channel (M33):** `src/modules/telegram-notification` posts plain text through `sendMessage`, splits at 4096 characters and retries only a short 429. No error carries the token or the URL. `sendAdminAlert` throws when a message is not delivered.
+  - **Immediate alerts:** the storefront credential without a client IP (P13), and Redis down for more than 5 minutes while cart completions pass uncounted (P37). At most one per hour, without making the customer wait.
+  - **Tests and `.env`:** Medusa's `loadEnv` loads `.env` in tests too, so the owner's real credentials are present in every test process. Under test, Telegram needs a loopback URL, and Resend accepts only the invented key of its specs (added by the parent, RED → GREEN). T6b applies the same rule to Culqi.
+  - **RED → GREEN:** 40 tests failing on stubs → 123; HTTP `checkout-guards.spec.ts` 12/12. The parent also completed a fake logger in `order-guards.unit.spec.ts` that hid a failure.
+  - Production now refuses to boot without `TELEGRAM_BOT_TOKEN` and `TELEGRAM_PAYMENTS_CHAT_ID`.
+  - **Risk:** items 3 and 5.
+- L53 (2026-12-25) — T6b done (odd-worker); the parent read the code and returned it once.
+  - **Report:** `src/lib/payment-report` (pure: facts, classes, message), `src/workflows/payment-report` (reads and sending), `src/jobs/daily-payment-report.ts`. It only reads.
+  - **Time zone:** Medusa 2.22.7 reads a cron in the server's time zone and takes no other. The job ticks every 15 minutes and acts only at 14:00 UTC (09:00 Lima); proven with the engine's own `cron-parser` for UTC, Lima, Madrid, Kolkata and Kathmandu.
+  - **Returned by the parent:** a wrong Culqi key gave "todo en orden" with 0 charges. The report now also checks that every Culqi payment of the last 48 hours has its charge at Culqi ("Pedido pagado sin cobro en Culqi", the most urgent item), and warns when Culqi leaves out `metadata`.
+  - **Tests:** Culqi is registered in a test process only with a loopback URL, so the owner's future key can never be used by a test; `seed-all.spec.ts` sets that URL.
+  - **RED → GREEN:** 83, 13, 8 and then 30 assertion failures on stubs → unit 224/224 on its paths; HTTP `payment-report.spec.ts` 7/7, `seed-all` 9/9; lint 0, typecheck 0.
+  - **Risk:** item 2.
+- L54 (2026-12-25) — T6 verifier, colors and the real channel.
+  - **Independent verifier (odd-verify)** on `fc6f6fe`: lint 0, typecheck 0, unit 1036, module 138, HTTP 21 suites / 247 (in separate runs, for lack of memory). Two blockers, both a "devuélvelo" for money already returned or on its way:
+    - B1: a rejected refund stayed listed after a later one replaced it or was retrying it.
+    - B2: when the refunds could not be read, the report still told the owner to refund.
+  - **Fix (parent, test-first):** one charge gets one instruction; a replaced or retried refund is not listed; when what was returned is not certain, the text asks to check in the CulqiPanel "antes de devolver nada". Also from its advisories: a tick that runs twice sends one report, a charge without store data is no longer "todo en orden", and the Telegram request refuses redirects. The rest → P54.
+  - **Owner request, verbatim:** "podrias mejor generarloos por colores por ejemplo dependeiendo de los que es pintarlo de tal color y dependiendo de su criticidad por ejemplo un reporte biuen hecho estria verde o cosas asi". Telegram has no text color, so circles mark urgency: 🟢 all well (only when everything was read), 🟡 keep in mind, 🟠 check, 🔴 act today. The header takes the color of the worst item.
+  - **Real channel (T6c):** with the owner's permission, 9 sample messages marked PRUEBA reached the private channel `pagos` through `sendAdminAlert`; the owner confirmed all nine.
+  - **RED → GREEN:** 48 tests failing → unit 726 on the affected paths, HTTP `payment-report.spec.ts` 7/7, lint 0, typecheck 0.
+  - **Risk:** item 6 is covered by tests; no high-risk item beyond L52 and L53.
+- L55 (2026-12-25) — T6 recheck, native review and its one bounded correction.
+  - **Recheck (odd-verify)** on `e89ede5`: B1, B2, A1, A2 and A5 closed; unit 1059, `payment-report` 7/7, `checkout-guards` 12/12. One regression of the fix: one completed refund could cancel two rejected ones and leave a green report.
+  - **Native review in three parts** (owner granted each): alerts `review-56b9c4505db40ebf` and sending `review-3293c02eba7ff49d` approved and acknowledged; classes `review-d6e0667ce4964692` asked for one correction: a refund item said "devuélvelo" when the charge already showed the money returned.
+  - **Correction (parent, test-first, 12 tests RED → GREEN):**
+    - each rejected refund needs its own later completion of the same amount; anything less clear asks the owner to check before returning money;
+    - the Redis outage alert watches Redis every minute, so two short failures hours apart no longer count as one outage, and a single attempt during a long one does alert;
+    - an alert that was not delivered may be sent again after 5 minutes;
+    - the daily report is tried again every 15 minutes until 10:00 when Telegram fails.
+  - **Checks:** unit 1070, `payment-report` and `checkout-guards` 19/19 over HTTP, lint 0, typecheck 0.
+  - **Owner decision on the colors:** text color is not possible in the Bot API (checked in its documentation); bold titles and a colored button were offered and declined, verbatim: "dejalo como esta".

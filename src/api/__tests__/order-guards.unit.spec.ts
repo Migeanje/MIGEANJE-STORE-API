@@ -111,7 +111,7 @@ describe("throttleOrderTracking (ADR 0002, decision 5)", () => {
     body,
     headers: {},
     socket: { remoteAddress },
-    scope: { resolve: () => ({ warn }) },
+    scope: { resolve: () => ({ warn, error: jest.fn() }) },
   })
 
   const response = () => {
