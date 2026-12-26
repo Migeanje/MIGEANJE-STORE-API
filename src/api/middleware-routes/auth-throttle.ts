@@ -22,6 +22,7 @@ import {
   throttleKey,
   warnOncePerHour,
 } from "../../lib/throttle"
+import { alertStorefrontDefect } from "./owner-alerts"
 
 /**
  * Sign-in, registration, reset and verification-request throttles
@@ -83,6 +84,7 @@ const clientIpOf = (req: MedusaRequest): string | null => {
       "The storefront server sent its credential without a valid X-Forwarded-For; per-IP throttles are skipped for these requests",
       loggerOf(req),
     )
+    alertStorefrontDefect(req.scope)
   }
   return client.ip
 }

@@ -3,6 +3,13 @@ import { notificationSetup, storefrontBaseUrl } from "../notification"
 const KEY = "re_test_key"
 const FROM = "Migeanje <no-reply@example.com>"
 
+const TOKEN = "123456:TEST-secret-token"
+const CHAT = "-1000000000001"
+const TELEGRAM = {
+  TELEGRAM_BOT_TOKEN: TOKEN,
+  TELEGRAM_PAYMENTS_CHAT_ID: CHAT,
+}
+
 const providersOf = (setup: ReturnType<typeof notificationSetup>) =>
   (setup.modules[0].options as { providers: Record<string, unknown>[] })
     .providers
@@ -14,6 +21,7 @@ describe("notificationSetup", () => {
       RESEND_API_KEY: KEY,
       RESEND_FROM: FROM,
       STOREFRONT_URL: "https://migeanje.pe",
+      ...TELEGRAM,
     })
 
     expect(setup.modules).toHaveLength(1)
@@ -29,6 +37,11 @@ describe("notificationSetup", () => {
         id: "resend",
         options: { channels: ["email"], api_key: KEY, from: FROM },
       },
+      {
+        resolve: "./src/modules/telegram-notification",
+        id: "telegram",
+        options: { channels: ["admin-alert"], bot_token: TOKEN, chat_id: CHAT },
+      },
     ])
   })
 
@@ -42,7 +55,7 @@ describe("notificationSetup", () => {
           id: "local",
           options: {
             name: "Local Notification Provider",
-            channels: ["feed", "email"],
+            channels: ["feed", "email", "admin-alert"],
           },
         },
       ])
@@ -97,6 +110,122 @@ describe("notificationSetup", () => {
     expect(() =>
       notificationSetup({ ...base, STOREFRONT_URL: "http://migeanje.pe" }),
     ).toThrow(/must use https/)
+  })
+})
+
+describe("notificationSetup: admin alerts (M33, L51)", () => {
+  const production = {
+    NODE_ENV: "production",
+    RESEND_API_KEY: KEY,
+    RESEND_FROM: FROM,
+    STOREFRONT_URL: "https://migeanje.pe",
+  }
+  const idsOf = (env: Parameters<typeof notificationSetup>[0]) =>
+    providersOf(notificationSetup(env)).map((provider) => provider.id)
+  const channelsOfLocal = (env: Parameters<typeof notificationSetup>[0]) =>
+    (providersOf(notificationSetup(env))[0].options as { channels: string[] })
+      .channels
+
+  it("registers Telegram for admin-alert in development when both variables are set", () => {
+    const env = { NODE_ENV: "development", ...TELEGRAM }
+
+    expect(idsOf(env)).toEqual(["local", "telegram"])
+    expect(channelsOfLocal(env)).toEqual(["feed", "email"])
+  })
+
+  it("logs admin-alert locally next to Resend when Telegram is unset", () => {
+    const env = {
+      NODE_ENV: "development",
+      RESEND_API_KEY: KEY,
+      RESEND_FROM: FROM,
+    }
+
+    expect(idsOf(env)).toEqual(["local", "resend"])
+    expect(channelsOfLocal(env)).toEqual(["feed", "admin-alert"])
+  })
+
+  it("never uses a real Resend key in a test process", () => {
+    const from = { RESEND_FROM: "Migeanje <hola@example.com>" }
+    for (const env of [
+      { NODE_ENV: "test", RESEND_API_KEY: KEY, ...from },
+      {
+        NODE_ENV: "development",
+        JEST_WORKER_ID: "1",
+        RESEND_API_KEY: KEY,
+        ...from,
+      },
+    ]) {
+      expect(idsOf(env)).toEqual(["local"])
+      expect(channelsOfLocal(env)).toContain("email")
+    }
+    // The invented key of the specs that replace `fetch`.
+    const invented = "re_test_key_not_real"
+    expect(
+      idsOf({ NODE_ENV: "test", RESEND_API_KEY: invented, ...from }),
+    ).toEqual(["local", "resend"])
+  })
+
+  it("never uses the real Telegram API in a test process", () => {
+    for (const env of [
+      { NODE_ENV: "test", ...TELEGRAM },
+      { NODE_ENV: "development", JEST_WORKER_ID: "1", ...TELEGRAM },
+    ]) {
+      expect(idsOf(env)).toEqual(["local"])
+      expect(channelsOfLocal(env)).toContain("admin-alert")
+      expect(JSON.stringify(notificationSetup(env))).not.toContain(TOKEN)
+    }
+  })
+
+  it("uses a simulated Telegram on loopback, also in a test process", () => {
+    const setup = notificationSetup({
+      NODE_ENV: "test",
+      TELEGRAM_API_URL: "http://127.0.0.1:4010",
+      ...TELEGRAM,
+    })
+
+    expect(providersOf(setup)[1].options).toEqual({
+      channels: ["admin-alert"],
+      bot_token: TOKEN,
+      chat_id: CHAT,
+      api_url: "http://127.0.0.1:4010",
+    })
+  })
+
+  it("refuses a base URL that is not on this machine, or any in production", () => {
+    for (const TELEGRAM_API_URL of [
+      "https://api.telegram.org",
+      "http://127.0.0.1.evil.example",
+      "nonsense",
+    ]) {
+      expect(() =>
+        notificationSetup({ NODE_ENV: "test", TELEGRAM_API_URL, ...TELEGRAM }),
+      ).toThrow(/TELEGRAM_API_URL must be a localhost address/)
+    }
+    expect(() =>
+      notificationSetup({
+        ...production,
+        ...TELEGRAM,
+        TELEGRAM_API_URL: "http://localhost:4010",
+      }),
+    ).toThrow(/TELEGRAM_API_URL is refused in production/)
+  })
+
+  it("refuses to boot in production without the Telegram variables", () => {
+    expect(() => notificationSetup(production)).toThrow(
+      /TELEGRAM_BOT_TOKEN and TELEGRAM_PAYMENTS_CHAT_ID are required in production/,
+    )
+  })
+
+  it("refuses a half configuration in any environment, without echoing it", () => {
+    for (const env of [
+      { NODE_ENV: "test", TELEGRAM_BOT_TOKEN: TOKEN },
+      { NODE_ENV: "development", TELEGRAM_PAYMENTS_CHAT_ID: CHAT },
+      { ...production, TELEGRAM_BOT_TOKEN: TOKEN },
+    ]) {
+      expect(() => notificationSetup(env)).toThrow(
+        /^TELEGRAM_BOT_TOKEN and TELEGRAM_PAYMENTS_CHAT_ID must be set together$/,
+      )
+    }
   })
 })
 

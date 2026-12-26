@@ -196,14 +196,24 @@ export const clear = async (keys: string[]): Promise<void> => {
 }
 
 const ONE_HOUR_MS = 60 * 60 * 1000
-const lastWarned = new Map<string, number>()
+const lastAdmitted = new Map<string, number>()
+
+/**
+ * True at most once per hour per `key`. The memory is per process and resets on
+ * restart.
+ */
+export const oncePerHour = (key: string, now: number = Date.now()): boolean => {
+  const previous = lastAdmitted.get(key)
+  if (previous !== undefined && now - previous < ONE_HOUR_MS) {
+    return false
+  }
+  lastAdmitted.set(key, now)
+  return true
+}
 
 /**
  * Logs `message` at most once per hour per `key` (ADR 0004 point 8: storefront
  * defect alert). Returns whether it logged.
- *
- * Limitation: the memory is per process and resets on restart, and the alert
- * only reaches the logger. The Telegram channel arrives in T6.
  */
 export const warnOncePerHour = (
   key: string,
@@ -211,11 +221,9 @@ export const warnOncePerHour = (
   logger: { warn(message: string): void },
   now: number = Date.now(),
 ): boolean => {
-  const previous = lastWarned.get(key)
-  if (previous !== undefined && now - previous < ONE_HOUR_MS) {
+  if (!oncePerHour(key, now)) {
     return false
   }
-  lastWarned.set(key, now)
   logger.warn(message)
   return true
 }

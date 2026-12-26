@@ -22,6 +22,7 @@ import {
   throttleKey,
   warnOncePerHour,
 } from "../../lib/throttle"
+import { alertStorefrontDefect } from "./owner-alerts"
 
 /**
  * Order lookup guards (ADR 0002 decision 5, contract map).
@@ -111,6 +112,7 @@ export const throttleOrderTracking = async (
       "Order tracking: a storefront request carried no usable client IP; counting per email only",
       req.scope.resolve(ContainerRegistrationKeys.LOGGER),
     )
+    alertStorefrontDefect(req.scope)
   }
 
   const email = (req.body as { email?: unknown } | undefined)?.email
