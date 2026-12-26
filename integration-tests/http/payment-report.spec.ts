@@ -253,7 +253,6 @@ medusaIntegrationTestRunner({
 
         expect(itemOf(text, canceled.chargeId)).toEqual([
           expect.stringMatching(/Pedido cancelado sin devolver todo/),
-          expect.stringMatching(/Devolución pendiente/),
         ])
         expect(itemOf(text, canceled.chargeId)[0]).toMatch(canceled.number)
         expect(itemOf(text, canceled.chargeId)[0]).toContain("no pidas otra")
@@ -289,7 +288,7 @@ medusaIntegrationTestRunner({
 
         const text = await report()
 
-        expect(text).toMatch(/^REPORTE INCOMPLETO.*cobros de Culqi/)
+        expect(text).toMatch(/^(🟠|🔴) REPORTE INCOMPLETO.*cobros de Culqi/)
         expect(text).not.toContain("todo en orden")
       })
 

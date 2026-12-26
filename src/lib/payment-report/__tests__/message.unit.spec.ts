@@ -38,12 +38,52 @@ describe("writeReport", () => {
     expect(text).not.toContain("INCOMPLETO")
   })
 
+  describe("colors", () => {
+    const first = (over: Partial<Report>) =>
+      writeReport(report(over), NOW).split(" ")[0]
+
+    it("is green only when everything was read and nothing is wrong", () => {
+      expect(first({ matched: 3 })).toBe("🟢")
+      expect(first({ problems: [{ code: "charges_unread" }] })).toBe("🟠")
+      expect(first({ noMetadata: 1 })).toBe("🟡")
+      expect(first({ unmarked: 1 })).toBe("🟡")
+      expect(writeFailure(NOW)).toMatch(/^🔴 /)
+    })
+
+    it.each([
+      ["missing_charge", "🔴"],
+      ["orphan", "🔴"],
+      ["duplicate", "🔴"],
+      ["canceled", "🔴"],
+      ["refund_rejected", "🔴"],
+      ["refund_unknown", "🟠"],
+      ["unresolved", "🟠"],
+      ["unchecked", "🟠"],
+      ["refund_pending", "🟡"],
+    ] as const)("marks a %s item with %s", (kind, color) => {
+      const text = writeReport(report({ items: [item({ kind })] }), NOW)
+      expect(text).toContain(`\n${color} 1. `)
+      expect(text.startsWith(color)).toBe(true)
+    })
+
+    it("is yellow for a charge whose refund is already on its way", () => {
+      const items = [item({ kind: "canceled", openRefund: true })]
+      expect(first({ items })).toBe("🟡")
+    })
+
+    it("gives the header the color of the worst item, also when incomplete", () => {
+      const items = [item({ kind: "refund_pending" }), item()]
+      expect(first({ items })).toBe("🔴")
+      expect(first({ items, problems: [{ code: "orders_unread" }] })).toBe("🔴")
+    })
+  })
+
   it("counts the unmarked and the recent charges", () => {
     const text = writeReport(
       report({ matched: 1, unmarked: 2, recent: 1 }),
       NOW,
     )
-    expect(text.split("\n")).toHaveLength(2)
+    expect(text).not.toContain("todo en orden")
     expect(text).toContain("1 cobro ")
     expect(text).toContain("Sin datos de la tienda: 2")
     expect(text).toContain("menos de 30 minutos: 1")
@@ -138,7 +178,7 @@ describe("writeReport", () => {
       NOW,
     )
     const [first] = text.split("\n")
-    expect(first).toMatch(/^REPORTE INCOMPLETO/)
+    expect(first).toMatch(/^(🟠|🔴) REPORTE INCOMPLETO/)
     expect(first).toContain("solo pude leer parte de los cobros de Culqi")
     expect(first).toContain(
       "no pude entender 2 cobros (chr_test_9, chr_test_8)",
@@ -162,7 +202,7 @@ describe("writeReport", () => {
     "orders_limit",
   ] as const)("never says all is well after %s", (code) => {
     const text = writeReport(report({ problems: [{ code }] }), NOW)
-    expect(text).toMatch(/^REPORTE INCOMPLETO[^\n]*: \S/)
+    expect(text).toMatch(/^(🟠|🔴) REPORTE INCOMPLETO[^\n]*: \S/)
     expect(text).not.toContain("todo en orden")
     expect(text).not.toContain("undefined")
   })
@@ -241,7 +281,7 @@ describe("writeReport", () => {
 
   it("has a message for a report that could not be built", () => {
     const text = writeFailure(NOW)
-    expect(text).toMatch(/^REPORTE INCOMPLETO \(25\/12 09:00\)/)
+    expect(text).toMatch(/^(🟠|🔴) REPORTE INCOMPLETO \(25\/12 09:00\)/)
     expect(text).toContain("CulqiPanel")
   })
 })

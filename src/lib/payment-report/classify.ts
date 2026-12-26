@@ -6,6 +6,7 @@ import {
   type Problem,
   type ReportCharge,
   type ReportOrder,
+  type ReportRefund,
 } from "./facts"
 
 export type ItemKind =
@@ -31,6 +32,11 @@ export type ReportItem = {
   returnedCents: number
   /** A refund is still open: asking for another could pay twice. */
   openRefund: boolean
+  /**
+   * What was returned is not certain, so no refund may be asked for before
+   * the owner checks.
+   */
+  checkFirst?: true
 }
 
 export type Report = {
@@ -62,6 +68,13 @@ const REFUND_KINDS = {
   unknown: "refund_unknown",
 } as const
 
+const REFUND_PROBLEMS = new Set([
+  "refunds_unread",
+  "refunds_partial",
+  "refunds_limit",
+  "refund_unreadable",
+])
+
 const orderOf = (checkout: Checkout | undefined): ReportOrder | undefined =>
   checkout?.kind === "order" ? checkout.order : undefined
 
@@ -90,16 +103,25 @@ export function classify(facts: Facts): Report {
   const refundsOf = (chargeId: string) =>
     refunds.filter((refund) => refund.chargeId === chargeId)
 
+  const refundsKnown = !facts.problems.some(({ code }) =>
+    REFUND_PROBLEMS.has(code),
+  )
+
   const moneyOf = (chargeId: string) => {
     const charge = charges.get(chargeId)
     const own = refundsOf(chargeId)
     const completed = own
       .filter((refund) => refund.status === "completa")
       .reduce((sum, refund) => sum + refund.amountCents, 0)
+    const shown = charge?.amountRefunded ?? 0
     return {
       amountCents: charge?.amountCents,
       currency: charge?.currency,
-      returnedCents: Math.max(completed, charge?.amountRefunded ?? 0),
+      returnedCents: Math.max(completed, shown),
+      // The charge may count a refund the list does not show, or not yet.
+      ...(refundsKnown && shown <= completed
+        ? {}
+        : { checkFirst: true as const }),
       openRefund: own.some(
         ({ status }) => status === "pendiente" || status === "unknown",
       ),
@@ -116,6 +138,30 @@ export function classify(facts: Facts): Report {
         status: refund.status,
       })),
     ) === "fully_refunded"
+
+  /** A rejected refund that another one of the same charge made good or retries. */
+  const isReplaced = (rejected: ReportRefund) => {
+    const own = refundsOf(rejected.chargeId)
+    if (
+      own.some(({ status }) => status === "pendiente" || status === "unknown")
+    ) {
+      return true
+    }
+    const later = own.filter((other) => other.createdAt >= rejected.createdAt)
+    const madeGood = later
+      .filter(({ status }) => status === "completa")
+      .reduce((sum, { amountCents }) => sum + amountCents, 0)
+    return (
+      madeGood >= rejected.amountCents ||
+      // Of several rejected attempts, only the last one is listed.
+      later.some(
+        (other) =>
+          other.status === "rechazado" &&
+          other.amountCents === rejected.amountCents &&
+          (other.createdAt > rejected.createdAt || other.id > rejected.id),
+      )
+    )
+  }
 
   const items: ReportItem[] = []
   const canceled = new Map(
@@ -183,11 +229,13 @@ export function classify(facts: Facts): Report {
     })
   }
 
+  // One charge, one instruction: what to do with it already covers its refunds.
+  const listed = new Set(items.map((item) => item.chargeId))
   for (const refund of refunds) {
-    if (refund.status === "completa") continue
+    if (refund.status === "completa" || listed.has(refund.chargeId)) continue
     const charge = charges.get(refund.chargeId)
-    // A rejected refund that a later one made good.
     if (charge && settled(charge)) continue
+    if (refund.status === "rechazado" && isReplaced(refund)) continue
     const orderNumber =
       canceled.get(refund.chargeId)?.orderNumber ??
       orderOf(checkouts.get(refund.chargeId))?.number
@@ -199,6 +247,7 @@ export function classify(facts: Facts): Report {
       at: refund.createdAt,
       returnedCents: 0,
       openRefund: refund.status !== "rechazado",
+      ...(refundsKnown ? {} : { checkFirst: true as const }),
       ...(orderNumber ? { orderNumber } : {}),
     })
   }

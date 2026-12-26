@@ -5,9 +5,9 @@ import { capCartCompletion } from "../checkout-guards"
 import { throttleOrderTracking } from "../order-guards"
 
 const DEFECT_TEXT =
-  "Migeanje Store: la tienda envió solicitudes sin una IP de cliente válida, así que no se pueden limitar por IP. Revisa que el servidor de la tienda envíe X-Forwarded-For."
+  "🟡 Migeanje Store: la tienda envió solicitudes sin una IP de cliente válida, así que no se pueden limitar por IP. Revisa que el servidor de la tienda envíe X-Forwarded-For."
 const OUTAGE_TEXT =
-  "Migeanje Store: Redis no responde desde hace más de 5 minutos y los intentos de pago pasan sin límite. Revisa que Redis esté funcionando."
+  "🔴 Migeanje Store: Redis no responde desde hace más de 5 minutos y los intentos de pago pasan sin límite. Revisa que Redis esté funcionando."
 
 const logger = { warn: jest.fn(), error: jest.fn() }
 const createNotifications = jest.fn()

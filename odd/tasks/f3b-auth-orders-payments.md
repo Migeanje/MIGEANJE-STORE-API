@@ -47,7 +47,7 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
 - [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Design: L51. Units:
   - [x] T6a — Telegram channel (M33): `admin-alert` notification provider, its config, `sendAdminAlert`, and the immediate alerts of P13 and P37. Route: delegated (Writer trigger (a): parallel with T6b). Evidence: L52.
   - [x] T6b — Daily report (M20, M21): reads Culqi and Medusa, classifies, writes the message, job at 09:00 Lima. Route: delegated (as T6a). Evidence: L53.
-  - [ ] T6c — A real test message to `#pagos`, with the owner's permission. Route: inline.
+  - [x] T6c — A real test message to `#pagos`, with the owner's permission. Route: inline. Evidence: L54.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
 
 ## Pending (R14)
@@ -106,6 +106,7 @@ Findings that appear after a slice's single review round (plus one correction) l
 - P51 (T5 provider review, R3-001) — A cancel whose refund is `Pendiente` and is later rejected still covers the refund that follows it. The daily report lists refunds that are not `Completa` (T6).
 - P52 (T5 checkout review, R3-001/R3-002/R2-002/R2-003) — Test quality in `culqi-checkout.spec.ts`: the concurrent-completion test catches a missing cart lock only in about half the runs; two waits have no deadline; an unexplained 12; the refund sum is written twice.
 - P53 (T6b) — Known limits of the daily report: an orphan or duplicate charge leaves the list after 48 hours; a server that is down at 09:00 Lima sends no report and does not catch up; a refund recorded only in Medusa, on an order that is not canceled, is not detected; two server instances with the in-memory workflow engine would each send a report (with P36).
+- P54 (T6 verifier, A3/A4) — When Telegram fails at 09:00, the report is only logged and not retried. A refund that is not `Completa` leaves the report after 30 days, although M21 says every one.
 - P6 (T1 second review, R3-002, suggestion) — The admin 10-hour TTL is asserted only on the response that creates the session; a later authenticated admin request plus a second TTL read would prove it persists across session saves (`resave: true`).
 
 ## Log
@@ -457,3 +458,12 @@ Findings that appear after a slice's single review round (plus one correction) l
   - **Tests:** Culqi is registered in a test process only with a loopback URL, so the owner's future key can never be used by a test; `seed-all.spec.ts` sets that URL.
   - **RED → GREEN:** 83, 13, 8 and then 30 assertion failures on stubs → unit 224/224 on its paths; HTTP `payment-report.spec.ts` 7/7, `seed-all` 9/9; lint 0, typecheck 0.
   - **Risk:** item 2.
+- L54 (2026-12-25) — T6 verifier, colors and the real channel.
+  - **Independent verifier (odd-verify)** on `fc6f6fe`: lint 0, typecheck 0, unit 1036, module 138, HTTP 21 suites / 247 (in separate runs, for lack of memory). Two blockers, both a "devuélvelo" for money already returned or on its way:
+    - B1: a rejected refund stayed listed after a later one replaced it or was retrying it.
+    - B2: when the refunds could not be read, the report still told the owner to refund.
+  - **Fix (parent, test-first):** one charge gets one instruction; a replaced or retried refund is not listed; when what was returned is not certain, the text asks to check in the CulqiPanel "antes de devolver nada". Also from its advisories: a tick that runs twice sends one report, a charge without store data is no longer "todo en orden", and the Telegram request refuses redirects. The rest → P54.
+  - **Owner request, verbatim:** "podrias mejor generarloos por colores por ejemplo dependeiendo de los que es pintarlo de tal color y dependiendo de su criticidad por ejemplo un reporte biuen hecho estria verde o cosas asi". Telegram has no text color, so circles mark urgency: 🟢 all well (only when everything was read), 🟡 keep in mind, 🟠 check, 🔴 act today. The header takes the color of the worst item.
+  - **Real channel (T6c):** with the owner's permission, 9 sample messages marked PRUEBA reached the private channel `pagos` through `sendAdminAlert`; the owner confirmed all nine.
+  - **RED → GREEN:** 48 tests failing → unit 726 on the affected paths, HTTP `payment-report.spec.ts` 7/7, lint 0, typecheck 0.
+  - **Risk:** item 6 is covered by tests; no high-risk item beyond L52 and L53.

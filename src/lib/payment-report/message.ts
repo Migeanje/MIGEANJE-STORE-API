@@ -44,6 +44,43 @@ const TITLES: Record<ItemKind, string> = {
   unchecked: "Cobro sin comprobar (no pude leer la tienda)",
 }
 
+/**
+ * Telegram has no text color, so a circle says how urgent it is: act today,
+ * check something, keep in mind, or all well.
+ */
+const RED = "🔴"
+const ORANGE = "🟠"
+const YELLOW = "🟡"
+const GREEN = "🟢"
+
+const COLORS: Record<ItemKind, string> = {
+  missing_charge: RED,
+  orphan: RED,
+  duplicate: RED,
+  canceled: RED,
+  refund_rejected: RED,
+  refund_unknown: ORANGE,
+  unresolved: ORANGE,
+  unchecked: ORANGE,
+  refund_pending: YELLOW,
+}
+
+const REFUNDABLE: ItemKind[] = ["orphan", "duplicate", "canceled"]
+
+const colorOf = ({ kind, openRefund }: ReportItem) =>
+  // Its refund is on its way: nothing to do today but watch it.
+  openRefund && REFUNDABLE.includes(kind) ? YELLOW : COLORS[kind]
+
+/** Green only when everything was read and nothing needs attention. */
+function headerColor({ items, problems, noMetadata, unmarked }: Report) {
+  const found = [
+    ...items.map(colorOf),
+    ...(problems.length ? [ORANGE] : []),
+    ...(noMetadata || unmarked ? [YELLOW] : []),
+  ]
+  return [RED, ORANGE, YELLOW].find((color) => found.includes(color)) ?? GREEN
+}
+
 // An order exists, but no payment of it holds this charge (ADR 0005, D-g).
 const UNPAID_ORDER = "Cobro sin pago en su pedido"
 const PAYMENT_WITHOUT_CHARGE = "Pago sin cobro en Culqi"
@@ -54,6 +91,9 @@ function action(item: ReportItem): string {
     return item.orderNumber
       ? "revisa la llave y el CulqiPanel antes de enviar el pedido."
       : "revisa la llave de Culqi y el CulqiPanel."
+  }
+  if (item.checkFirst && !openRefund) {
+    return "comprueba en el CulqiPanel cuánto se devolvió antes de devolver nada."
   }
   if (kind === "refund_rejected") {
     return "el dinero no volvió al cliente; devuélvelo en el CulqiPanel."
@@ -101,7 +141,7 @@ function describe(item: ReportItem, index: number): string {
     item.orderNumber ?? "",
   ]
   return [
-    `${index + 1}. ${title}`,
+    `${colorOf(item)} ${index + 1}. ${title}`,
     facts.filter(Boolean).join(" · "),
     `Qué hacer: ${action(item)}`,
   ].join("\n")
@@ -148,8 +188,8 @@ function reasons(problems: Problem[]): string {
     .join("; ")
 }
 
-const incomplete = (now: number, why: string) =>
-  `REPORTE INCOMPLETO (${limaTime(now)}): ${why}.\nNo des por bueno lo que no aparece aquí: revisa también el CulqiPanel.`
+const incomplete = (now: number, why: string, color: string) =>
+  `${color} REPORTE INCOMPLETO (${limaTime(now)}): ${why}.\nNo des por bueno lo que no aparece aquí: revisa también el CulqiPanel.`
 
 /** Without metadata, the lookup before a charge cannot find the earlier one. */
 const metadataWarning = ({ noMetadata }: Report) =>
@@ -166,7 +206,9 @@ function summary({ matched, unmarked, recent, problems }: Report): string {
       : ""
   return [
     count,
-    unmarked ? `Sin datos de la tienda: ${unmarked} (no los reviso).` : "",
+    unmarked
+      ? `Sin datos de la tienda: ${unmarked} (no los reviso; búscalos en el CulqiPanel).`
+      : "",
     recent ? `De hace menos de 30 minutos: ${recent} (van mañana).` : "",
   ]
     .filter(Boolean)
@@ -176,13 +218,15 @@ function summary({ matched, unmarked, recent, problems }: Report): string {
 export function writeReport(report: Report, now: number): string {
   const { items, problems } = report
   const pending = `${items.length} ${items.length === 1 ? "cosa" : "cosas"} por revisar`
-  const clear = report.noMetadata
-    ? "cobros confirmados, pero hay un aviso."
-    : "todo en orden."
+  const color = headerColor(report)
+  const clear =
+    report.noMetadata || report.unmarked
+      ? "cobros confirmados, pero hay un aviso."
+      : "todo en orden."
   const verdict = items.length ? `${pending}.` : clear
   const header = problems.length
-    ? incomplete(now, reasons(problems))
-    : `Reporte de pagos ${limaTime(now)}: ${verdict}`
+    ? incomplete(now, reasons(problems), color)
+    : `${color} Reporte de pagos ${limaTime(now)}: ${verdict}`
   if (!items.length) {
     return [header, metadataWarning(report), summary(report)]
       .filter(Boolean)
@@ -205,5 +249,5 @@ export function writeReport(report: Report, now: number): string {
 
 /** Sent when the report itself broke. */
 export function writeFailure(now: number): string {
-  return incomplete(now, "no pude armar el reporte")
+  return incomplete(now, "no pude armar el reporte", RED)
 }

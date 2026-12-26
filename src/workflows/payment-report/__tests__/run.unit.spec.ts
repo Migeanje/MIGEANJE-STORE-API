@@ -204,7 +204,7 @@ describe("runPaymentReport", () => {
     expect(text).toContain("Cobro sin pedido")
     expect(text).toContain(orphan.id)
     expect(text).toContain("Pedido cancelado sin devolver todo")
-    expect(text).toContain("Devolución pendiente")
+    expect(text).toContain("no pidas otra")
     expect(text).toMatch(/MG-\d{4}-000002/)
     for (const personal of PERSONAL) expect(text).not.toContain(personal)
     expect(culqi.requests.every((r) => r.method === "GET")).toBe(true)
@@ -229,7 +229,7 @@ describe("runPaymentReport", () => {
     const charge = checkout("a")
     failing = "payment_collection"
     const text = await sent()
-    expect(text).toMatch(/^REPORTE INCOMPLETO.*pedidos de la tienda/)
+    expect(text).toMatch(/^(🟠|🔴) REPORTE INCOMPLETO.*pedidos de la tienda/)
     expect(text).toContain(charge.id)
     expect(text).not.toContain("todo en orden")
     expect(logger.error).toHaveBeenCalled()
@@ -237,19 +237,21 @@ describe("runPaymentReport", () => {
 
   it("is incomplete when the canceled orders cannot be read", async () => {
     failing = "order"
-    expect(await sent()).toMatch(/^REPORTE INCOMPLETO.*pedidos de la tienda/)
+    expect(await sent()).toMatch(
+      /^(🟠|🔴) REPORTE INCOMPLETO.*pedidos de la tienda/,
+    )
   })
 
   it("is incomplete when Culqi fails on the charges", async () => {
     culqi.script("listCharges", { status: 503 })
-    expect(await sent()).toMatch(/^REPORTE INCOMPLETO.*cobros de Culqi/)
+    expect(await sent()).toMatch(/^(🟠|🔴) REPORTE INCOMPLETO.*cobros de Culqi/)
   })
 
   it("is incomplete when Culqi fails on the refunds, and still lists", async () => {
     const charge = checkout("orphan", { order: false })
     culqi.script("listRefunds", { status: 503 })
     const text = await sent()
-    expect(text).toMatch(/^REPORTE INCOMPLETO.*devoluciones de Culqi/)
+    expect(text).toMatch(/^(🟠|🔴) REPORTE INCOMPLETO.*devoluciones de Culqi/)
     expect(text).toContain(charge.id)
   })
 
@@ -344,7 +346,9 @@ describe("runPaymentReport", () => {
       paidOrder("chr_test_a")
       culqi.script("getCharge", { status: 401 })
       const text = await sent()
-      expect(text).toMatch(/^REPORTE INCOMPLETO.*no pude consultar en Culqi/)
+      expect(text).toMatch(
+        /^(🟠|🔴) REPORTE INCOMPLETO.*no pude consultar en Culqi/,
+      )
       expect(text).not.toContain("sin cobro en Culqi")
     })
 
@@ -399,7 +403,7 @@ describe("runPaymentReport", () => {
       const charge = culqi.addCharge({ at: now - HOUR })
       for (let index = 0; index < 1000; index++) record(charge.id)
       expect(await sent()).toMatch(
-        /^REPORTE INCOMPLETO.*más pagos en la tienda/,
+        /^(🟠|🔴) REPORTE INCOMPLETO.*más pagos en la tienda/,
       )
     })
 
@@ -407,7 +411,7 @@ describe("runPaymentReport", () => {
       failing = "payment"
       const text = await sent()
       expect(text).toMatch(
-        /^REPORTE INCOMPLETO.*no pude leer los pagos de la tienda/,
+        /^(🟠|🔴) REPORTE INCOMPLETO.*no pude leer los pagos de la tienda/,
       )
       expect(logger.error).toHaveBeenCalled()
     })
@@ -429,7 +433,7 @@ describe("runPaymentReport", () => {
     store.orders[0].display_id = 1_000_000
     store.orders[0].canceled_at = "not a date"
     const text = await sent()
-    expect(text).toMatch(/^REPORTE INCOMPLETO/)
+    expect(text).toMatch(/^(🟠|🔴) REPORTE INCOMPLETO/)
     expect(logger.error).toHaveBeenCalled()
   })
 
@@ -442,6 +446,15 @@ describe("runPaymentReport", () => {
       expect(mockSend).not.toHaveBeenCalled()
       expect(culqi.requests).toEqual([])
       expect(logger.info).not.toHaveBeenCalled()
+    })
+
+    it("starts one report per day even when a tick runs twice", async () => {
+      delete process.env.CULQI_SECRET_KEY
+      await run("2026-12-20T13:59:59.999Z")
+      await run("2026-12-20T14:00:00.000Z")
+      expect(logger.info).toHaveBeenCalledTimes(1)
+      await run("2026-12-21T14:00:00.000Z")
+      expect(logger.info).toHaveBeenCalledTimes(2)
     })
 
     it("logs one line and sends nothing without Culqi", async () => {

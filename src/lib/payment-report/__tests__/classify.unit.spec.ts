@@ -1,5 +1,6 @@
 import { classify } from "../classify"
 import type { Checkout, Facts, ReportCharge, ReportRefund } from "../facts"
+import { writeReport } from "../message"
 
 const NOW = Date.UTC(2026, 11, 25, 14, 0)
 const HOUR = 3_600_000
@@ -133,15 +134,13 @@ describe("classify", () => {
     ])
   })
 
-  it("lists a pending refund and marks its charge as open", () => {
+  it("marks a charge with a pending refund as open, in one item", () => {
     const report = one(
       { kind: "no_order" },
       { refunds: [refund({ status: "pendiente" })] },
     )
-    expect(report.items).toMatchObject([
-      { kind: "orphan", openRefund: true },
-      { kind: "refund_pending", chargeId: "chr_1", amountCents: 12990 },
-    ])
+    expect(report.items).toMatchObject([{ kind: "orphan", openRefund: true }])
+    expect(report.items).toHaveLength(1)
   })
 
   it.each([
@@ -176,6 +175,95 @@ describe("classify", () => {
       },
     )
     expect(report.items).toEqual([])
+  })
+
+  // The owner acts by hand on this text: a wrong "devuélvelo" pays twice.
+  describe("never asks for money that is back or on its way", () => {
+    const text = (over: Partial<Facts>, checkout = order(["chr_1"])) =>
+      writeReport(one(checkout, over), NOW)
+    const rejected = (id: string, minutes: number) =>
+      refund({
+        id,
+        amountCents: 1000,
+        status: "rechazado",
+        createdAt: NOW - minutes * 60_000,
+      })
+
+    it("drops a rejected refund that a later one replaced", () => {
+      const report = text({
+        charges: [charge("chr_1", { amountRefunded: 1000 })],
+        refunds: [
+          rejected("ref_1", 50),
+          refund({ id: "ref_2", amountCents: 1000 }),
+        ],
+      })
+      expect(report).toContain("todo en orden")
+    })
+
+    it("keeps a rejected refund that is newer than the completed one", () => {
+      const report = one(order(["chr_1"]), {
+        charges: [charge("chr_1", { amountRefunded: 1000 })],
+        refunds: [
+          rejected("ref_2", 5),
+          refund({ id: "ref_1", amountCents: 1000 }),
+        ],
+      })
+      expect(kinds(report)).toEqual(["refund_rejected"])
+    })
+
+    it("speaks only of the open refund when a retry is pending", () => {
+      const report = text({
+        refunds: [
+          rejected("ref_1", 50),
+          refund({ id: "ref_2", amountCents: 1000, status: "pendiente" }),
+        ],
+      })
+      expect(report).toContain("no pidas otra")
+      expect(report).not.toContain("devuélvelo")
+    })
+
+    it("lists two rejected attempts of one refund once", () => {
+      const report = one(order(["chr_1"]), {
+        refunds: [rejected("ref_1", 50), rejected("ref_2", 40)],
+      })
+      expect(kinds(report)).toEqual(["refund_rejected"])
+    })
+
+    it("lists a canceled order with a rejected refund once", () => {
+      const report = one(order(["chr_1"], true), {
+        refunds: [refund({ status: "rechazado" })],
+      })
+      expect(kinds(report)).toEqual(["canceled"])
+    })
+
+    it.each([
+      "refunds_unread",
+      "refunds_partial",
+      "refunds_limit",
+      "refund_unreadable",
+    ] as const)("asks to check first after %s", (code) => {
+      const problems = [{ code }]
+      for (const checkout of [
+        order(["chr_1"], true),
+        order([]),
+        order(["chr_2"]),
+        { kind: "no_order" } as const,
+        { kind: "not_found" } as const,
+      ]) {
+        const report = text({ problems }, checkout)
+        expect(report).toContain("antes de devolver nada")
+        expect(report).not.toMatch(/devuélvelo|devuelve S\//)
+      }
+    })
+
+    it("asks to check first when Culqi shows more returned than its refunds", () => {
+      const report = text(
+        { charges: [charge("chr_1", { amountRefunded: 12990 })] },
+        order([]),
+      )
+      expect(report).toContain("antes de devolver nada")
+      expect(report).not.toContain("devuélvelo")
+    })
   })
 
   it("lists a refund of a charge it could not read", () => {

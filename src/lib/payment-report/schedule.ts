@@ -11,8 +11,11 @@ const TICK_MS = 15 * 60_000
 const REPORT_UTC_MS = 14 * 3_600_000
 const DAY_MS = 24 * 3_600_000
 
+/** The tick a run belongs to, in epoch milliseconds. */
+export const tickOf = (scheduledFor: Date): number =>
+  Math.round(scheduledFor.getTime() / TICK_MS) * TICK_MS
+
 /** A timer may fire a little early or late: the nearest tick counts. */
 export function isReportTime(scheduledFor: Date): boolean {
-  const tick = Math.round(scheduledFor.getTime() / TICK_MS) * TICK_MS
-  return tick % DAY_MS === REPORT_UTC_MS
+  return tickOf(scheduledFor) % DAY_MS === REPORT_UTC_MS
 }

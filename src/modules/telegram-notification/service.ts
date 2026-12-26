@@ -143,6 +143,8 @@ class TelegramNotificationService extends AbstractNotificationProviderService {
         `${api_url.replace(/\/+$/, "")}/bot${bot_token}/sendMessage`,
         {
           method: "POST",
+          // A redirect would carry the token somewhere else.
+          redirect: "error",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ chat_id, text }),
           signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, remaining)),

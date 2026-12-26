@@ -4,10 +4,10 @@ import { alertOncePerHour } from "../../lib/admin-alert"
 /** The alerts that guards send to the owner as soon as they happen (L51). */
 
 const STOREFRONT_DEFECT_TEXT =
-  "Migeanje Store: la tienda envió solicitudes sin una IP de cliente válida, así que no se pueden limitar por IP. Revisa que el servidor de la tienda envíe X-Forwarded-For."
+  "🟡 Migeanje Store: la tienda envió solicitudes sin una IP de cliente válida, así que no se pueden limitar por IP. Revisa que el servidor de la tienda envíe X-Forwarded-For."
 
 const CAP_OUTAGE_TEXT =
-  "Migeanje Store: Redis no responde desde hace más de 5 minutos y los intentos de pago pasan sin límite. Revisa que Redis esté funcionando."
+  "🔴 Migeanje Store: Redis no responde desde hace más de 5 minutos y los intentos de pago pasan sin límite. Revisa que Redis esté funcionando."
 
 const CAP_OUTAGE_MS = 5 * 60 * 1000
 
