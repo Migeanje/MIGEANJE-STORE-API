@@ -38,13 +38,16 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T4a — Pure ADR 0003 projection in `src/lib/order-status.ts`: status, timeline and refunds. A procurement-items seam stays empty until F3c. Route: delegated (odd-worker). Commit `33f755e`.
   - [x] T4b — Loader and tracking: Query fields, core-flows `getLastPaymentStatus` and `getLastFulfillmentStatus`, then T4a. Extends `POST /store/order-tracking` with `status`, `timeline` and `refunds`. Route: delegated, after T4a. Commit `d6ac085`.
   - [x] T4c — New routes: `GET /store/order-confirmations/:order_id` (`mg_order` cookie, first hour) and `GET /store/customers/me/orders` (own orders plus guest orders by verified email). Route: delegated, after T4b's view builder. Commit `c56cf68`.
-- [ ] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false). Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. M17 is not needed (S1 holds, L42). Design: L42. Units:
+- [x] T5 — S5. Slice `feat/f3b-culqi`: `pp_culqi_culqi` on region Perú, built against a simulated HTTP client that follows the official API (no test keys yet). Guards M10–M14, M16, M18 (webhook log-only), M19, M23 (`yapeEnabled` false). Spikes S1–S14 per ADR 0009; the ones that need the real sandbox go to Pending. M17 is not needed (S1 holds, L42). Design: L42. Units:
   - [x] T5a — Culqi core in `src/lib/culqi` (no Medusa imports): HTTP client, céntimos converter, answer classifier, decline map, charge and refund lookup; plus the simulated Culqi server for tests. Route: delegated (Writer trigger (a): parallel with T5b). Evidence: L43.
   - [x] T5b — Checkout guards: attempt cap (M13), payment-session binding, `validate` hook (M14). Route: delegated (as T5a). Evidence: L44.
   - [x] T5c — Provider `pp_culqi_culqi` (M10–M12, M16, M18, M19, M23), its config, and region Perú in the seed and `seed-check`. Route: delegated, after T5a. Evidence: L45.
   - [x] T5d — Cart checkout tests against the simulated server, and the runtime spikes marked in L42. Route: delegated, after T5b and T5c. Evidence: L46.
   - [x] T5e — ADR 0005 amendments and the sandbox pending list. Route: inline.
-- [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Route: to be decided.
+- [ ] T6 — S8. Slice daily payment report: job at 09:00 Lima (M20), refunds that are not `Completa` (M21), sent to the Telegram `#pagos` channel straight through the Bot API, without n8n (M33). Design: L51. Units:
+  - [ ] T6a — Telegram channel (M33): `admin-alert` notification provider, its config, `sendAdminAlert`, and the immediate alerts of P13 and P37. Route: delegated (Writer trigger (a): parallel with T6b).
+  - [ ] T6b — Daily report (M20, M21): reads Culqi and Medusa, classifies, writes the message, job at 09:00 Lima. Route: delegated (as T6a).
+  - [ ] T6c — A real test message to `#pagos`, with the owner's permission. Route: inline.
 - [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
 
 ## Pending (R14)
@@ -431,3 +434,11 @@ Findings that appear after a slice's single review round (plus one correction) l
     - two missing rows in the ADR 0005 amendments.
   - The rest → P48–P52.
   - **Risk:** items 1 and 4.
+- L51 (2026-12-25) — T5 closed: full HTTP suite 20 / 239, unit 866; PR #16 opened. T6 prepared locally on `feat/f3b-payment-report`, on top of `feat/f3b-culqi`, while PR #16 is open (#604). The owner created the bot and the private channel `pagos`; the bot reads the channel (checked by the owner with `getUpdates`), posting is not proven yet (T6c). Design:
+  - **Contract between the units:** `sendAdminAlert(container, { text })` in `src/lib/admin-alert.ts` sends through the Notification Module (`channel: "admin-alert"`) and throws when the message is not delivered. Messages are plain text in Spanish and hold no personal data: no email, name, address, document, phone or card.
+  - **Variables:** `TELEGRAM_BOT_TOKEN` and `TELEGRAM_PAYMENTS_CHAT_ID`, set together. Without them, development and tests log the alert locally; production refuses to boot, because nobody would see a duplicate charge. The token is part of Telegram's URL, so no error or log may show the URL.
+  - **The report refunds nothing** and writes nothing at Culqi or in Medusa (M20).
+  - **Window:** charges of the last 48 hours that carry `metadata.medusa_session_id`. Charges younger than 30 minutes are left for the next report, because a completion may be running; the 48-hour window sees them again.
+  - **Classes:** `matched`, an order's payment holds the charge; `duplicate`, the order of that checkout was paid by another charge; `orphan`, no order, or an order without payment (P43); `unresolved`, the checkout cannot be found. A charge that Culqi shows as fully refunded with `Completa` needs no action.
+  - **Also listed:** refunds that are not `Completa` (M21, P51) and canceled orders whose charge was not returned in full (P47).
+  - **A silent failure is the worst outcome:** the report is sent every day, also with nothing to do. When Culqi or Medusa cannot be read in full, the message says the report is incomplete instead of showing zeros.
