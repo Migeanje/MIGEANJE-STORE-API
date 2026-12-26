@@ -65,12 +65,15 @@ const buildFixture = async (container: MedusaContainer): Promise<Fixture> => {
     input: { id: apiKey.id, add: [channel.id] },
   })
   const {
-    result: [location],
+    result: [location, otherLocation],
   } = await createStockLocationsWorkflow(container).run({
-    input: { locations: [{ name: "Lima" }] },
+    input: { locations: [{ name: "Lima" }, { name: "Other" }] },
   })
   await linkSalesChannelsToStockLocationWorkflow(container).run({
     input: { id: location.id, add: [channel.id] },
+  })
+  await linkSalesChannelsToStockLocationWorkflow(container).run({
+    input: { id: otherLocation.id, add: [otherChannel.id] },
   })
 
   const { result: categories } = await createProductCategoriesWorkflow(
@@ -147,11 +150,19 @@ const buildFixture = async (container: MedusaContainer): Promise<Fixture> => {
   const stock = { stocked: 8, reserved: 4, apple: 10, other: 3, draft: 3 }
   await createInventoryLevelsWorkflow(container).run({
     input: {
-      inventory_levels: Object.entries(stock).map(([sku, quantity]) => ({
-        inventory_item_id: itemOf(sku),
-        location_id: location.id,
-        stocked_quantity: quantity,
-      })),
+      inventory_levels: [
+        ...Object.entries(stock).map(([sku, quantity]) => ({
+          inventory_item_id: itemOf(sku),
+          location_id: location.id,
+          stocked_quantity: quantity,
+        })),
+        // Another channel's stock must not count for this key.
+        {
+          inventory_item_id: itemOf("reserved"),
+          location_id: otherLocation.id,
+          stocked_quantity: 9,
+        },
+      ],
     },
   })
   await createReservationsWorkflow(container).run({
@@ -279,14 +290,22 @@ medusaIntegrationTestRunner({
       expect(response.data.message).toContain("x-publishable-api-key")
     })
 
-    it.each(ROUTES)("%s answers 400 without ids", async (route, name) => {
-      for (const search of ["", `${name}=`, `${name}%5Ba%5D=b`]) {
-        const response = await get(route, search)
+    it.each(ROUTES)(
+      "%s answers 400 without usable ids",
+      async (route, name) => {
+        for (const search of [
+          "",
+          `${name}=`,
+          `${name}%5Ba%5D=b`,
+          `${name}=a%00b`,
+        ]) {
+          const response = await get(route, search)
 
-        expect([search, response.status]).toEqual([search, 400])
-        expect(response.data.type).toBe("invalid_data")
-      }
-    })
+          expect([search, response.status]).toEqual([search, 400])
+          expect(response.data.type).toBe("invalid_data")
+        }
+      },
+    )
 
     it.each(ROUTES)(
       "%s takes 200 ids in every spelling and rejects 201",

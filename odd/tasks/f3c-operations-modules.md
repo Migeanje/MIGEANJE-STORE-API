@@ -44,6 +44,7 @@
 - P3 — An approved charge with the wrong amount clears the in-memory `unanswered` entry; a replaced session then relies on Culqi listing that charge (F3b P38, P45).
 - P4 — If Telegram accepts a message but its answer times out, the report job can send it up to 4 more times (not proved).
 - P5 — 200 bracketed ids make a URL of about 10 KB; a proxy with an 8 KB limit would refuse it. Check when the deployment is chosen (F5).
+- P6 — With several sales channels on one key, availability reads the first channel that sells the product. The MVP has one channel and one location (ADR 0007).
 
 ## Log
 
@@ -58,3 +59,4 @@
   - D4 (low): rejections are matched to the newest completion first, which can leave a false "rechazada" (`classify.ts:147-155`). Sort completions oldest first.
   - D5 (low, older; F3b P51): a pending refund created before the rejection hides the rejection (`classify.ts:168`).
 - L6 (2026-12-26) — T2 built: four routes, `parseBatchIds` (1–200 ids), the pure `variantAvailability` and `readVariantAvailability(container, variantIds, salesChannelId)`, reusable by the cart hooks. Offers are `null` until procurement. RED: 13 HTTP cases and both unit suites failed first. GREEN: unit 21, `catalog-routes` 17, `seed-all` 9, lint and typecheck clean. Against the seeded `medusa_f3c`: 19 products, 142 of 142 spec values, 8 reviews, 56 variants. `graphRows` moved to `src/lib/graph-rows.ts`. Risk: item 2 (the publication and sales channel filters keep hidden data hidden).
+- L7 (2026-12-26) — T2, independent verifier: S9 PASS, no leak of draft, deleted, hidden or other-channel data. One defect fixed test-first: a NUL byte in an id answered 500, now 400. The HTTP fixture now holds another channel's stock, so the location filter is pinned. Medusa caches the availability read only when a caching module is registered; none is.

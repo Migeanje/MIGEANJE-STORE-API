@@ -21,8 +21,9 @@ export const parseBatchIds = (
     : raw === undefined
       ? []
       : [raw]
+  // PostgreSQL text cannot hold a NUL byte: the query would answer 500.
   const isId = (id: unknown): id is string =>
-    typeof id === "string" && id.trim() !== ""
+    typeof id === "string" && id.trim() !== "" && !id.includes("\u0000")
   if (list.length === 0 || !list.every(isId)) {
     return reject(`${name} must hold one or more ids`)
   }

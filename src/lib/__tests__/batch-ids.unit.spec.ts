@@ -14,6 +14,10 @@ const rejection = (query: Record<string, unknown>) => {
 }
 
 describe("parseBatchIds", () => {
+  it("rejects an id with a NUL byte, which PostgreSQL cannot store", () => {
+    expect(rejection({ product_id: "a\u0000b" })).toBe("invalid_data")
+  })
+
   it("reads an array, which is how x[]= and repeated x= arrive", () => {
     expect(parseBatchIds({ product_id: ["b", "a"] }, "product_id")).toEqual([
       "b",
