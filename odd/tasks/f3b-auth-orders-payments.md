@@ -48,7 +48,7 @@ Route legend: inline = parent writes; delegated = one bounded writer (Writer tri
   - [x] T6a — Telegram channel (M33): `admin-alert` notification provider, its config, `sendAdminAlert`, and the immediate alerts of P13 and P37. Route: delegated (Writer trigger (a): parallel with T6b). Evidence: L52.
   - [x] T6b — Daily report (M20, M21): reads Culqi and Medusa, classifies, writes the message, job at 09:00 Lima. Route: delegated (as T6a). Evidence: L53.
   - [x] T6c — A real test message to `#pagos`, with the owner's permission. Route: inline. Evidence: L54.
-- [ ] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
+- [x] T7 — S7. Engram closing summary in project `migeanje-store`, format of #602; report its number.
 
 ## Pending (R14)
 

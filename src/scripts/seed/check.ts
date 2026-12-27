@@ -12,6 +12,7 @@ import { SPECS_MODULE } from "../../modules/specs"
 import type SpecsModuleService from "../../modules/specs/service"
 import { UBIGEO_SHIPPING_MODULE } from "../../modules/ubigeo-shipping"
 import type UbigeoShippingModuleService from "../../modules/ubigeo-shipping/service"
+import { readVariantAvailability } from "../../workflows/catalog/read-variant-availability"
 import { BRANDS } from "../seed-data/brands"
 import { CATEGORIES } from "../seed-data/categories"
 import { DEMO_ACCOUNT } from "../seed-data/demo"
@@ -567,6 +568,32 @@ export async function runCounts(
   return results
 }
 
+async function appleAvailabilityCheck(
+  container: MedusaContainer,
+  variantIds: string[],
+): Promise<CheckResult> {
+  const name = "variantAvailability is unavailable with max_quantity 0"
+  const [channel] = await graphRows<{ id: string }>(
+    container,
+    "sales_channel",
+    ["id"],
+    { name: SETUP.salesChannelName },
+  )
+  if (!channel) {
+    return fail(name, `no sales channel "${SETUP.salesChannelName}"`)
+  }
+  const rows = await readVariantAvailability(container, variantIds, channel.id)
+  const offending = rows.filter(
+    (row) => row.status !== "unavailable" || row.max_quantity !== 0,
+  )
+  return rows.length === variantIds.length && offending.length === 0
+    ? pass(name, `${rows.length} variants`)
+    : fail(
+        name,
+        `read ${rows.length} of ${variantIds.length}, offending variant ids: ${offending.map((row) => row.variant_id).join(", ")}`,
+      )
+}
+
 /**
  * The Apple line check: visible, never purchasable (ADR 0007, decision 4). It
  * lists every offending variant and never repairs.
@@ -635,9 +662,9 @@ export async function runAppleCheck(
       "No supplier offer on an Apple variant",
       "the procurement module does not exist",
     ),
-    skipped(
-      "variantAvailability is unavailable with max_quantity 0",
-      "variantAvailability is not built yet (ADR 0007, F3b)",
+    await appleAvailabilityCheck(
+      container,
+      variants.map((variant) => variant.id),
     ),
   )
 

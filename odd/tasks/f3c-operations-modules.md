@@ -1,0 +1,62 @@
+# F3c — Catalog and checkout routes, complaints, procurement, billing and admin
+
+- Objective: the store routes F4 needs, the complaints, procurement and sunat-billing modules, the Nuevo RUS cap widget and the admin extensions. It starts with an independent recheck of the last payment corrections.
+- Branch and delivery: one slice at a time. Each slice branches from the updated `origin/main`, gets one PR, and the owner squash-merges it before the next branch starts. Conventional Commits, no AI attribution. Only ADD routes; never change an existing contract.
+- Test runner: Medusa's Jest setup (`pnpm test:unit`, `pnpm test:integration:modules`, `pnpm test:integration:http`). Environment: this worktree only, database `medusa_f3c`, Redis index 1, `pnpm dev --port 9001`. Engram mirror: project `migeanje-store`, topic `odd/f3c-operations-modules/tasks`.
+
+## Specs
+
+- S1 — "Verificador independiente sobre las correcciones de pagos que no se verificaron: d223417 (#16) y db31457 (#17)."
+- S2 — "Módulo complaints (Libro de Reclamaciones real según ADR 0006, con 2 años de retención) y alertas con sendAdminAlert."
+- S3 — "Módulo procurement (tipos de proveedor de #28, política de compra por proveedor, costo puesto con foto del tipo de cambio), el chequeo de disponibilidad en src/workflows/hooks/complete-cart-validate.ts, el seam procurementItems de projectOrderStatus y los pasos 25–26 del seed."
+- S4 — "sunat-billing con el adaptador manual (boletas emitidas en SEE-SOL y registradas en el admin)."
+- S5 — "Widget "Tope NRUS" en el admin + alerta al 80% + validación de régimen al arrancar (M40)."
+- S6 — "Extensiones del admin: cola de compras, specs por categoría, review del experto y respuestas a reclamos."
+- S7 — "Antes de cada porción, leé coord/f4-status y los pedidos abiertos en coord/requests/*. Si F4 te pidió algo, priorizalo y marcalo done con el PR que lo entrega."
+- S8 — "test-first, verificador independiente en todo lo que toca dinero, máximo una ronda de revisión (más una corrección) por porción."
+- S9 — F4 request #855, four public routes (publishable key, no session):
+  1. `GET /store/spec-schemas?category_id[]=…` -> 200 `{ "spec_schemas": [ { "category_id", "definitions": [ { "key", "label", "unit": string|null, "kind": "number"|"text"|"boolean"|"list", "filterable", "comparable", "rank" } ] } ] }`, definitions in rank order.
+  2. `GET /store/product-specs?product_id[]=…` -> 200 `{ "product_specs": [ { "product_id", "specs": [ { "key", "value": number|string|boolean|string[] } ] } ] }`, rank order; extra ResolvedSpec fields are welcome. "Numbers must be the entered decimal (1.24), not the float4 expansion."
+  3. `GET /store/expert-reviews?product_id[]=…` -> 200 `{ "expert_reviews": [ { "product_id", "verdict", "for_whom": string[], "not_for": string[], "scores": [ { "criterion", "rank", "score", "note" } ] } ] }`; "products without a review are omitted."
+  4. `GET /store/variant-availability?variant_id[]=…` -> 200 `{ "variant_availability": [ { "variant_id", "status": "in_stock"|"backorder"|"unavailable", "lead_time_days": { "min", "max" } | null, "max_quantity" } ] }`; "rules of ADR 0007 points 1-3."; "backorder variants answer "unavailable" until SupplierOffer exists".
+  - Common: "ids repeatable, also with a single id; at least 100 ids per call; unknown ids and unpublished products omitted, never 404; no ids -> 400 invalid_data."
+  - Assumptions: a product outside the publishable key's sales channels, and an inactive or internal category, count as unknown. More than 200 distinct ids answers 400.
+- S10 — F4 request #857: `GET /store/ubigeo`, `POST` and `GET /store/carts/:id/receipt`, `GET /store/shipping-rates`, `GET /store/carts/:id/delivery-estimate`, completion code `receipt_required`. Exact shapes in Engram #857; "if the data model says otherwise, the data model wins". Detailed here when its slice starts.
+- S11 — F4 request #856: `validate` hooks on add, update and complete with codes `quantity_limit`, `variant_unavailable`, `backorder_override_not_allowed` (ADR 0007 point 5). "`code` must reach the JSON body."
+
+## Tasks
+
+- [ ] T1 — S1. Recheck of the payment corrections. Route: two read-only verifiers (done, L4 and L5); fixes D1–D5 in their own PR, still open.
+- [ ] T2 — S9. Catalog read routes. Route: delegated writer (owner preference: use the gentle-ai subagents). Branch `feat/f3c-catalog-read-routes`.
+- [ ] T3 — S10. Checkout routes, with `receipt_request` of sunat-billing brought forward.
+- [ ] T4 — S11. Cart availability hooks.
+- [ ] T5 — S2. Complaints module and alerts.
+- [ ] T6 — S3. Procurement module.
+- [ ] T7 — S4. Manual billing adapter.
+- [ ] T8 — S5. Nuevo RUS cap and boot check.
+- [ ] T9 — S6. Admin extensions.
+- [ ] T10 — Closing summary in Engram, format of #852; report its number.
+
+## Pending
+
+- P1 — Canceling a captured order goes through `refundPayment`, not `cancelPayment`, so the refund queue can still refuse it for a few seconds when Medusa's copy of a just-made refund is stale. The order is canceled, the rest is not returned, and `culqi_refund_failed` is logged. Low severity; related to F3b P39 and P47. ADR 0005 says "a cancel never is": correct the wording in the recheck PR.
+- P2 — `toCentimos(amount)` runs before the failure logger (`culqi-payment/service.ts:157`): a refund with a fraction of a céntimo fails without a `culqi_refund_failed` line.
+- P3 — An approved charge with the wrong amount clears the in-memory `unanswered` entry; a replaced session then relies on Culqi listing that charge (F3b P38, P45).
+- P4 — If Telegram accepts a message but its answer times out, the report job can send it up to 4 more times (not proved).
+- P5 — 200 bracketed ids make a URL of about 10 KB; a proxy with an 8 KB limit would refuse it. Check when the deployment is chosen (F5).
+- P6 — With several sales channels on one key, availability reads the first channel that sells the product. The MVP has one channel and one location (ADR 0007).
+
+## Log
+
+- L1 (2026-12-26) — Owner's request: deliverables S1–S6 "en este orden", with the working rules quoted in S7 and S8; inputs Engram #30, #548, #602, #852, #853, #854.
+- L2 (2026-12-26) — F4 filed #855, #856 and #857: the custom store routes were never built. By S7 they go first; the orchestrator recorded the same order in Engram #860.
+- L3 (2026-12-26) — Environment: `medusa db:create` rewrites `.env`, so the database was created with a scratch script. Migrated; seed layers reference, setup and catalog pass `seed-check`. The demo layer waits for `SEED_DEMO_PASSWORD`. The Medusa CLI reads `PORT` before it loads `.env`: use `pnpm dev --port 9001` (checked: health and admin answer 200).
+- L4 (2026-12-26) — T1, d223417: independent verifier, 8 of 8 hunks PASS, no path to a double charge, an over-refund or a false refund record. With the fix reverted, exactly its 8 tests fail. 329 unit tests green. Follow-ups: P1–P3.
+- L5 (2026-12-26) — T1, db31457: independent verifier, FAIL. `admin-alert.ts` and the report job retries PASS; 171 unit tests green, none covers these. To fix in the recheck PR, test-first (D1–D4 are regressions: the probes pass on e89ede5 and fail on main):
+  - D1 (medium): the Redis outage watch ends on a successful `PING`, so when writes fail but `PING` answers (memory full, read-only replica) the owner is never told that the payment attempt cap is open (`owner-alerts.ts:41-46`). Watch a write instead.
+  - D2 (medium): a pending refund smaller than a rejected one of the same charge is not shown, so the owner may refund both (`payment-report/classify.ts:261-264`).
+  - D3 (medium): of several rejected refunds only the largest is shown (`classify.ts:157-161`).
+  - D4 (low): rejections are matched to the newest completion first, which can leave a false "rechazada" (`classify.ts:147-155`). Sort completions oldest first.
+  - D5 (low, older; F3b P51): a pending refund created before the rejection hides the rejection (`classify.ts:168`).
+- L6 (2026-12-26) — T2 built: four routes, `parseBatchIds` (1–200 ids), the pure `variantAvailability` and `readVariantAvailability(container, variantIds, salesChannelId)`, reusable by the cart hooks. Offers are `null` until procurement. RED: 13 HTTP cases and both unit suites failed first. GREEN: unit 21, `catalog-routes` 17, `seed-all` 9, lint and typecheck clean. Against the seeded `medusa_f3c`: 19 products, 142 of 142 spec values, 8 reviews, 56 variants. `graphRows` moved to `src/lib/graph-rows.ts`. Risk: item 2 (the publication and sales channel filters keep hidden data hidden).
+- L7 (2026-12-26) — T2, independent verifier: S9 PASS, no leak of draft, deleted, hidden or other-channel data. One defect fixed test-first: a NUL byte in an id answered 500, now 400. The HTTP fixture now holds another channel's stock, so the location filter is pinned. Medusa caches the availability read only when a caching module is registered; none is.
