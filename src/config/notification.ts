@@ -6,8 +6,9 @@ import { assertTelegramApiUrl } from "../modules/telegram-notification/options"
  *
  * - `RESEND_API_KEY` and `RESEND_FROM` together register the Resend provider
  *   (`src/modules/resend-notification`) for the `email` channel.
- * - Without them, development and test log emails through
- *   `@medusajs/medusa/notification-local`; production refuses to boot.
+ * - Without them, a development server logs each email's subject and links
+ *   (`src/modules/dev-email-notification`), test and any other environment use
+ *   `@medusajs/medusa/notification-local`, and production refuses to boot.
  * - Only one of the two is a configuration mistake in every environment.
  * - `STOREFRONT_URL` is the base of the links inside the emails. It is
  *   required in production and must use https there.
@@ -153,10 +154,13 @@ export const notificationSetup = (env: NotificationEnv): NotificationSetup => {
 
   const resendKey =
     isTestProcess(env) && apiKey !== INVENTED_RESEND_KEY ? undefined : apiKey
+  // The links are credentials: only an explicit development server logs them.
+  const devEmail =
+    !resendKey && env.NODE_ENV === "development" && !isTestProcess(env)
   const telegram = telegramProvider(env)
   const localChannels = [
     "feed",
-    ...(resendKey ? [] : ["email"]),
+    ...(resendKey || devEmail ? [] : ["email"]),
     ...(telegram ? [] : ["admin-alert"]),
   ]
   const providers: Record<string, unknown>[] = [
@@ -174,6 +178,13 @@ export const notificationSetup = (env: NotificationEnv): NotificationSetup => {
       resolve: "./src/modules/resend-notification",
       id: "resend",
       options: { channels: ["email"], api_key: resendKey, from },
+    })
+  }
+  if (devEmail) {
+    providers.push({
+      resolve: "./src/modules/dev-email-notification",
+      id: "dev-email",
+      options: { channels: ["email"] },
     })
   }
   if (telegram) {

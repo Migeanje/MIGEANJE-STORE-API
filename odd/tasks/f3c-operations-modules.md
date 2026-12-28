@@ -43,13 +43,15 @@
   - Create (`POST /store/carts` with `items`) is checked too: the ADR names three hooks, but this path would skip them (assumption, S11).
   - Complete: runs after the Culqi and receipt checks and before any charge. A cart that already has its order is not checked. "The server rejects; it never lowers a quantity silently."
   - Availability comes from the same function as `GET /store/variant-availability`.
+- S12 — F4 request #868: "in development only, a way to see the link of auth.verification_requested and auth.password_reset". "Never in production: the code and token are credentials."
 
 ## Tasks
 
 - [x] T1 — S1. Recheck of the payment corrections. Route: two read-only verifiers (L4, L5); fixes D1–D5 inline, verified (L10, L11). Merged: PR #19, 9588a4a.
 - [x] T2 — S9. Catalog read routes. Route: delegated writer (owner preference: use the gentle-ai subagents). Branch `feat/f3c-catalog-read-routes`. Merged: PR #18, b64adba.
 - [x] T3 — S10. Checkout routes, branch `feat/f3c-checkout-routes`. Route: two parallel writers with disjoint surfaces: T3a ubigeo, shipping-rates and delivery-estimate (S10.1, 4, 5); T3b sunat-billing `receipt_request`, its routes and the completion hook (S10.2, 3, 6). The parent edits the shared docs. Merged: PR #20, 5650399.
-- [ ] T4 — S11. Cart availability hooks, branch `feat/f3c-cart-availability`. Route: one delegated writer, then an independent verifier.
+- [x] T4 — S11. Cart availability hooks. Route: one delegated writer, then an independent verifier. Merged: PR #21, 374a331.
+- [ ] T4b — S12. Email links in development, branch `feat/f3c-dev-email-links`. Route: inline.
 - [ ] T5 — S2. Complaints module and alerts.
 - [ ] T6 — S3. Procurement module.
 - [ ] T7 — S4. Manual billing adapter.
@@ -104,3 +106,5 @@
 - L16 (2026-12-27) — Owner merged PR #20 and migrated the port 9000 database. T3's native assessment: medium, `under_budget`, no review due. T4 started. In core, `createCartWorkflow` has its own `validate` hook and takes items, so it is checked as well.
 - L17 (2026-12-27) — T4 built by one writer, test-first (RED: unit suite, 22 HTTP cases). GREEN: unit 97, `cart-availability` 25, and `checkout-guards` 12, `culqi-checkout` 24, `cart-receipt` 25, `shipping-routes` 13, `payment-report` 7, `catalog-routes` 17, `seed-setup` 6, `seed-shipping` 7. Fixtures that sold variants with `manage_inventory` off now have stock. Two orders for the last unit: one order, one charge, and the loser is never charged. Where core answers first, without our codes: ADR 0007, decision 5. The Apple seed test now proves barriers 1 and 2 apart. Risk: item 3 (cart routes refuse what they accepted), item 4 (check before the charge).
 - L18 (2026-12-27) — T4, independent verifier: S11 PASS. No store path skips the checks, no double charge, and a 3DS retry and a lost-answer retry for the last unit both end with one order and one charge. Corrections: the Apple seed test now stocks the variant, because at stock 0 it proved nothing about barrier 1 (L17 was wrong); the ADR says that core refuses an unchanged quantity without stock; P13 widened.
+- L19 (2026-12-28) — Owner merged PR #21. T4b: a `dev-email` provider logs recipient, subject and links when `NODE_ENV` is exactly `development` and Resend is not set; it refuses to exist in production and never logs the text or `data`. RED then GREEN: unit 86. Live check on `medusa_f3c`: the link is printed. `medusa exec` runs without `NODE_ENV`, so it keeps the old provider. Risk: item 2 (credentials in a log), guarded twice.
+- L20 (2026-12-28) — Correction: empty `TELEGRAM_*` variables in the shell do NOT disable Telegram; the values of `.env` still win. No message was sent by F3c: its test processes never use the real API, and its server ran for under a minute, away from 09:00. To run a second server safely: `TELEGRAM_API_URL=http://127.0.0.1:9` (checked: the alert fails locally).

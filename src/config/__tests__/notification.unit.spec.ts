@@ -45,9 +45,34 @@ describe("notificationSetup", () => {
     ])
   })
 
-  it("sends email through the local provider in development and test without Resend variables", () => {
-    for (const NODE_ENV of ["development", "test", undefined]) {
-      const setup = notificationSetup({ NODE_ENV })
+  it("logs email links in development without Resend variables", () => {
+    expect(providersOf(notificationSetup({ NODE_ENV: "development" }))).toEqual(
+      [
+        {
+          resolve: "@medusajs/medusa/notification-local",
+          id: "local",
+          options: {
+            name: "Local Notification Provider",
+            channels: ["feed", "admin-alert"],
+          },
+        },
+        {
+          resolve: "./src/modules/dev-email-notification",
+          id: "dev-email",
+          options: { channels: ["email"] },
+        },
+      ],
+    )
+  })
+
+  it("sends email through the local provider in test, a test process and any other environment without Resend variables", () => {
+    for (const env of [
+      { NODE_ENV: "test" },
+      { NODE_ENV: undefined },
+      { NODE_ENV: "staging" },
+      { NODE_ENV: "development", JEST_WORKER_ID: "1" },
+    ]) {
+      const setup = notificationSetup(env)
 
       expect(providersOf(setup)).toEqual([
         {
@@ -69,7 +94,10 @@ describe("notificationSetup", () => {
       RESEND_FROM: "",
     })
 
-    expect(providersOf(setup)).toHaveLength(1)
+    expect(providersOf(setup).map(({ id }) => id)).toEqual([
+      "local",
+      "dev-email",
+    ])
   })
 
   it("refuses to boot in production without the Resend variables", () => {
@@ -129,8 +157,8 @@ describe("notificationSetup: admin alerts (M33, L51)", () => {
   it("registers Telegram for admin-alert in development when both variables are set", () => {
     const env = { NODE_ENV: "development", ...TELEGRAM }
 
-    expect(idsOf(env)).toEqual(["local", "telegram"])
-    expect(channelsOfLocal(env)).toEqual(["feed", "email"])
+    expect(idsOf(env)).toEqual(["local", "dev-email", "telegram"])
+    expect(channelsOfLocal(env)).toEqual(["feed"])
   })
 
   it("logs admin-alert locally next to Resend when Telegram is unset", () => {
