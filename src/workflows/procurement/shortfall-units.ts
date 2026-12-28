@@ -1,3 +1,5 @@
+import type { ItemStatus } from "../../modules/procurement/domain/item"
+
 type InventoryLevel = {
   location_id: string
   stocked_quantity: unknown
@@ -6,6 +8,7 @@ type InventoryLevel = {
 
 /** A variant's inventory item with its stock, as Query returns it. */
 export type VariantInventoryItem = {
+  inventory_item_id?: string
   required_quantity: number
   inventory?: { location_levels?: (InventoryLevel | null)[] | null } | null
 }
@@ -35,3 +38,29 @@ export const shortfallUnits = (
   })
   return Math.max(0, Math.max(0, ...short) - openQuantity)
 }
+
+export type OpenItem = {
+  status: ItemStatus
+  line_item_id: string
+  quantity: number
+}
+
+/**
+ * Units of a variant already covered by its open items. An item not bought yet
+ * counts only as far as its order line still waits for stock: once the owner
+ * serves that order from stock added by hand, nothing will be bought for it, and
+ * counting it would hide what a later order needs. Goods already bought count
+ * whatever became of their order, because they are coming.
+ */
+export const openUnits = (
+  items: readonly OpenItem[],
+  reservedByLine: ReadonlyMap<string, number>,
+): number =>
+  items.reduce(
+    (sum, { status, line_item_id, quantity }) =>
+      sum +
+      (status === "pending"
+        ? Math.min(quantity, reservedByLine.get(line_item_id) ?? 0)
+        : quantity),
+    0,
+  )

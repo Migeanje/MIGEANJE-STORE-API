@@ -316,6 +316,107 @@ medusaIntegrationTestRunner({
         }
       })
 
+      const setStock = (item: Variant, stocked_quantity: number) =>
+        updateInventoryLevelsWorkflow(getContainer()).run({
+          input: {
+            updates: [
+              {
+                inventory_item_id: item.inventoryItemId,
+                location_id: store.locationId,
+                stocked_quantity,
+              },
+            ],
+          },
+        })
+
+      const fulfill = (o: Order, quantity: number) =>
+        createOrderFulfillmentWorkflow(getContainer()).run({
+          input: {
+            order_id: o.id,
+            shipping_option_id: store.shippingOptionId,
+            location_id: store.locationId,
+            items: [{ id: o.lineIds[0], quantity }],
+          },
+        })
+
+      it("still buys for a new order after an earlier one was fulfilled by hand", async () => {
+        const dock = await variant(0)
+        const a = await order([[dock, 2]])
+        await placed(a)
+        await setStock(dock, 2)
+        await fulfill(a, 2)
+
+        const b = await order([[dock, 2]])
+        await placed(b)
+
+        expect(await quantities(b)).toEqual([2])
+      })
+
+      it("counts goods already bought although their order was fulfilled", async () => {
+        const dock = await variant(0)
+        const a = await order([[dock, 2]])
+        await placed(a)
+        await buy((await itemsOf(a))[0]?.id as string, "purchased")
+        await setStock(dock, 2)
+        await fulfill(a, 2)
+
+        const b = await order([[dock, 2]])
+        await placed(b)
+
+        expect(await quantities(b)).toEqual([0])
+      })
+
+      it("counts the open item of an offer removed since", async () => {
+        const dock = await variant(0)
+        const a = await order([[dock, 2]])
+        await placed(a)
+        const [item] = await itemsOf(a)
+        const offerId = (item as unknown as { supplier_offer_id: string })
+          .supplier_offer_id
+        await procurement().softDeleteSupplierOffers([offerId])
+        const offer = await procurement().createOffer({
+          supplier_id: supplierId,
+          lead_time_min_days: 2,
+          lead_time_max_days: 3,
+          priority: 0,
+        })
+        await getContainer()
+          .resolve(ContainerRegistrationKeys.LINK)
+          .create({
+            [Modules.PRODUCT]: { product_variant_id: dock.variantId },
+            [PROCUREMENT_MODULE]: { supplier_offer_id: offer.id },
+          })
+        await setStock(dock, 1)
+
+        const b = await order([[dock, 2]])
+        await placed(b)
+
+        expect(await quantities(b)).toEqual([1])
+      })
+
+      it("reports a line without an offer again when the event is redelivered", async () => {
+        const served = await variant(0)
+        const unserved = await variant(0, { offer: false })
+        const o = await order([
+          [served, 1],
+          [unserved, 1],
+        ])
+        const link = getContainer().resolve(ContainerRegistrationKeys.LINK)
+        const fail = jest
+          .spyOn(link, "create")
+          .mockRejectedValueOnce(new Error("link down"))
+        await placed(o)
+        fail.mockRestore()
+
+        await placed(o)
+
+        expect(await quantities(o)).toEqual([1, 0])
+        expect(await linkedIds(o)).toHaveLength(1)
+        expect(alerts).toContainEqual(
+          expect.stringContaining("1 línea sin stock"),
+        )
+      })
+
       it("creates one pending item for a line fully short, linked and announced", async () => {
         const dock = await variant(0)
         const o = await order([[dock, 2]])

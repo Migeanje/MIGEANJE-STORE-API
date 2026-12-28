@@ -1,4 +1,4 @@
-import { shortfallUnits } from "../shortfall-units"
+import { openUnits, shortfallUnits } from "../shortfall-units"
 
 const item = (
   levels: Array<[string, number, number]>,
@@ -59,4 +59,26 @@ describe("shortfallUnits (ADR 0007, point 8)", () => {
     const kit = [item([["lima", 2, 2]]), item([["lima", 0, 2]])]
     expect(shortfallUnits(kit, STORE, 0)).toBe(2)
   })
+})
+
+describe("openUnits", () => {
+  const reserved = new Map([
+    ["line_1", 2],
+    ["line_2", 1],
+  ])
+
+  it.each([
+    ["a pending item of a line still waiting", "pending", "line_1", 2, 2],
+    ["a pending item of a line partly fulfilled", "pending", "line_2", 2, 1],
+    ["a pending item of a line fulfilled by hand", "pending", "line_9", 2, 0],
+    ["goods bought, whatever became of the line", "purchased", "line_9", 2, 2],
+    ["goods on their way", "in_transit", "line_1", 2, 2],
+  ] as const)(
+    "counts %s",
+    (_label, status, line_item_id, quantity, expected) => {
+      expect(openUnits([{ status, line_item_id, quantity }], reserved)).toBe(
+        expected,
+      )
+    },
+  )
 })

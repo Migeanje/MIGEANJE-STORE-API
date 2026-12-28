@@ -514,24 +514,6 @@ moduleIntegrationTestRunner<ProcurementModuleService>({
     })
 
     describe("reads", () => {
-      it("sums the open quantity per offer", async () => {
-        const offer = await newOffer()
-        const other = await newOffer({}, offer.supplier_id)
-        const { items } = await service.createItems([
-          line(1, offer.id, 2),
-          line(2, offer.id, 3),
-          line(3, offer.id, 5),
-          line(4, offer.id, 7),
-        ])
-        await moveTo(items[1].id, "purchased")
-        await moveTo(items[2].id, "received")
-        await service.cancelItems([items[3].id], NOW)
-        expect(await service.openQuantityByOffer([offer.id, other.id])).toEqual(
-          { [offer.id]: 5, [other.id]: 0 },
-        )
-        expect(await service.openQuantityByOffer([])).toEqual({})
-      })
-
       it("lists the items asked for", async () => {
         const offer = await newOffer()
         const { items } = await service.createItems([

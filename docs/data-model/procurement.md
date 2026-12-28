@@ -146,7 +146,6 @@ Medusa's wishlist guide uses `ProductModule.linkable.productVariant` ([Wishlist 
 The port other code calls. Generated CRUD methods follow the service factory names ([list method](https://docs.medusajs.com/resources/service-factory-reference/methods/list)). The module reads regime flags from its options, loaded from `src/config/regime.ts` (proposed). Workflows join it with Medusa: a module cannot call another module ([Module isolation](https://docs.medusajs.com/learn/fundamentals/modules/isolation)).
 
 - `eligibleOffer(offers)`: the first active offer by `priority` from an active supplier the regime allows, or null. Pure; `variantAvailability` (ADR 0007) calls it with the offers it read through the link.
-- `openQuantityByOffer(offerIds)`: quantity of items neither `received` nor `canceled`, per offer. The shortfall step of ADR 0007, point 8 sums it per variant.
 - `createItems(lines)`: one item per `line_item_id`; existing ones are returned unchanged. Copies the offer's promise and computes `expected_by`.
 - `recordPurchase(input)`: the supplier is active and allowed; a local supplier has a RUC; the FX snapshot is present when the currency is not `pen`; every item is `pending`. Links the items, sets their prices and landed costs, moves them to `purchased`.
 - `updatePurchaseCosts(purchaseId, costs)`: new freight, duties or fee; recomputes landed costs of items not yet received. Never touches the FX snapshot.

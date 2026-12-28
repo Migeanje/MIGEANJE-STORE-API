@@ -246,29 +246,6 @@ class ProcurementModuleService extends MedusaService({
     return eligibleOffer(offers, this.flags_)
   }
 
-  /** Quantity of items neither received nor canceled, per offer. */
-  async openQuantityByOffer(
-    offerIds: string[],
-  ): Promise<Record<string, number>> {
-    const open: Record<string, number> = Object.fromEntries(
-      offerIds.map((id) => [id, 0]),
-    )
-    if (!offerIds.length) return open
-    const rows = await sql(this.reader_()).execute<{
-      supplier_offer_id: string
-      quantity: string
-    }>(
-      `select supplier_offer_id, sum(quantity) as quantity from procurement_item
-       where supplier_offer_id in (${placeholders(offerIds)})
-         and status in (${placeholders(CANCELABLE_STATUSES)})
-         and deleted_at is null
-       group by supplier_offer_id`,
-      [...offerIds, ...CANCELABLE_STATUSES],
-    )
-    for (const row of rows) open[row.supplier_offer_id] = Number(row.quantity)
-    return open
-  }
-
   /**
    * One item per order line, with its offer's promise copied. A line that has
    * its item keeps it unchanged, so a repeated event creates nothing new. All

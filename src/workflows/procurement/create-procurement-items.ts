@@ -17,12 +17,18 @@ import { graphRows } from "../../lib/graph-rows"
 import { limaDate } from "../../lib/lima-date"
 import { formatOrderNumber } from "../../lib/order-number"
 import { PROCUREMENT_MODULE } from "../../modules/procurement"
+import { CANCELABLE_STATUSES } from "../../modules/procurement/domain/item"
 import { shareShortfall } from "../../modules/procurement/domain/shortfall"
 import type ProcurementModuleService from "../../modules/procurement/service"
 import { UBIGEO_SHIPPING_MODULE } from "../../modules/ubigeo-shipping"
 import type UbigeoShippingModuleService from "../../modules/ubigeo-shipping/service"
 import { readEligibleOffers } from "../catalog/read-eligible-offers"
-import { shortfallUnits, type VariantInventoryItem } from "./shortfall-units"
+import {
+  type OpenItem,
+  openUnits,
+  shortfallUnits,
+  type VariantInventoryItem,
+} from "./shortfall-units"
 
 type OrderRow = {
   id: string
@@ -39,6 +45,34 @@ type VariantRow = {
   manage_inventory: boolean
   inventory_items?: VariantInventoryItem[] | null
   supplier_offers?: ({ id: string } | null)[] | null
+}
+
+type ReservationRow = {
+  inventory_item_id: string
+  location_id: string
+  line_item_id?: string | null
+  quantity: unknown
+}
+
+/** Units of the variant each order line still holds reserved. */
+const reservedUnitsByLine = (
+  inventoryItems: readonly VariantInventoryItem[],
+  reservations: readonly ReservationRow[],
+) => {
+  const byLine = new Map<string, number>()
+  for (const { inventory_item_id, required_quantity } of inventoryItems) {
+    const own = new Map<string, number>()
+    for (const row of reservations) {
+      if (row.inventory_item_id !== inventory_item_id) continue
+      if (!row.line_item_id) continue
+      const units = Number(row.quantity) / required_quantity
+      own.set(row.line_item_id, (own.get(row.line_item_id) ?? 0) + units)
+    }
+    for (const [line, units] of own) {
+      byLine.set(line, Math.max(byLine.get(line) ?? 0, Math.ceil(units)))
+    }
+  }
+  return byLine
 }
 
 /** The shortfall of each variant with managed inventory, in variant units. */
@@ -60,6 +94,7 @@ const readShortfalls = async (
     [
       "id",
       "manage_inventory",
+      "inventory_items.inventory_item_id",
       "inventory_items.required_quantity",
       "inventory_items.inventory.location_levels.*",
       "supplier_offers.id",
@@ -70,22 +105,54 @@ const readShortfalls = async (
     (variant.supplier_offers ?? []).flatMap((offer) =>
       offer ? [offer.id] : [],
     )
-  // Every offer, inactive ones too: their items are still on their way.
-  const open = await container
+  const reservations = (
+    await graphRows<ReservationRow>(
+      container,
+      "reservation",
+      ["inventory_item_id", "location_id", "line_item_id", "quantity"],
+      {
+        inventory_item_id: variants.flatMap((variant) =>
+          (variant.inventory_items ?? []).flatMap(
+            (item) => item.inventory_item_id ?? [],
+          ),
+        ),
+      },
+    )
+  ).filter((row) => locationIds.has(row.location_id))
+  // By offer, inactive ones too, and by waiting line, so the item of an offer
+  // removed since is not bought twice.
+  const open = (await container
     .resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
-    .openQuantityByOffer(variants.flatMap(offerIdsOf))
+    .listProcurementItems(
+      {
+        status: [...CANCELABLE_STATUSES],
+        $or: [
+          { supplier_offer_id: variants.flatMap(offerIdsOf) },
+          {
+            line_item_id: reservations.flatMap((row) => row.line_item_id ?? []),
+          },
+        ],
+      },
+      { take: null },
+    )) as unknown as (OpenItem & { supplier_offer_id: string })[]
 
   return Object.fromEntries(
     variants
       .filter((variant) => variant.manage_inventory)
-      .map((variant) => [
-        variant.id,
-        shortfallUnits(
-          variant.inventory_items ?? [],
-          locationIds,
-          offerIdsOf(variant).reduce((sum, id) => sum + open[id], 0),
-        ),
-      ]),
+      .map((variant) => {
+        const inventoryItems = variant.inventory_items ?? []
+        const offerIds = new Set(offerIdsOf(variant))
+        const byLine = reservedUnitsByLine(inventoryItems, reservations)
+        const own = open.filter(
+          (item) =>
+            offerIds.has(item.supplier_offer_id) ||
+            byLine.has(item.line_item_id),
+        )
+        return [
+          variant.id,
+          shortfallUnits(inventoryItems, locationIds, openUnits(own, byLine)),
+        ]
+      }),
   )
 }
 
@@ -192,12 +259,9 @@ export const createOrderItemsStep = createStep(
       container.resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
     const existing = await procurement.listProcurementItems(
       { line_item_id: lines.map((line) => line.line_item_id) },
-      { select: ["id"], take: null },
+      { select: ["id", "line_item_id"], take: null },
     )
-    if (existing.length) {
-      output.unlinked_ids = unlinked(existing.map((item) => item.id))
-      return new StepResponse(output)
-    }
+    output.unlinked_ids = unlinked(existing.map((item) => item.id))
     if (!order.sales_channel_id) return new StepResponse(output)
 
     const shortfalls = await readShortfalls(
@@ -205,6 +269,16 @@ export const createOrderItemsStep = createStep(
       [...new Set(lines.map((line) => line.variant_id))],
       order.sales_channel_id,
     )
+    if (existing.length) {
+      // Not recomputed, but the first delivery may have failed before it told
+      // the owner about the lines left without an item.
+      const stored = new Set(existing.map((item) => item.line_item_id))
+      output.unserved_lines = shareShortfall(
+        lines.filter((line) => !stored.has(line.line_item_id)),
+        shortfalls,
+      ).length
+      return new StepResponse(output)
+    }
     const short = shareShortfall(lines, shortfalls)
     const offers = await readEligibleOffers(container, [
       ...new Set(short.map((line) => line.variant_id)),

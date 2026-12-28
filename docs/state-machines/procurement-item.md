@@ -32,7 +32,7 @@ stateDiagram-v2
 
 | From | To | Trigger | Guard | Order status |
 |---|---|---|---|---|
-| — | `pending` | `completeCartWorkflow` places the order (`order.placed`); a subscriber runs `createProcurementItemsWorkflow` | The line's variant has a shortfall at the store location (ADR 0007, point 8). One item per order line; a retried event creates nothing new and only repairs a missing order link. A short line without an eligible offer gets no item, and the owner is alerted | `en_importacion` from the order's `created_at` |
+| — | `pending` | `completeCartWorkflow` places the order (`order.placed`); a subscriber runs `createProcurementItemsWorkflow` | The line's variant has a shortfall at the store location (ADR 0007, point 8). One item per order line; a retried event creates nothing new and only repairs a missing order link. A short line without an eligible offer gets no item, and the owner is alerted; a repeated event alerts again | `en_importacion` from the order's `created_at` |
 | `pending` | `purchased` | The owner records a supplier purchase that includes the item (`recordSupplierPurchaseWorkflow`) | The supplier is allowed by the current regime. The purchase has its comprobante reference, its totals and, when its currency is not PEN, an FX snapshot | Stays `en_importacion` |
 | `purchased` | `in_transit` | The owner records the dispatch (`recordDispatchWorkflow`) | — | Stays `en_importacion` |
 | `purchased`, `in_transit` | `received` | The owner records the reception (`receiveProcurementItemsWorkflow`) | The whole quantity arrived. A partial delivery leaves the item where it is | `preparando` once every item that is not canceled is received and a fulfillment that is not canceled exists; otherwise stays `en_importacion` |
