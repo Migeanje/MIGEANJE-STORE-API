@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from "@medusajs/framework/utils"
 import { culqiSetup } from "./src/config/culqi"
 import { notificationSetup } from "./src/config/notification"
 import { redisSetup } from "./src/config/redis"
+import { REGIME_CONFIG } from "./src/config/regime"
 import { storefrontSetup } from "./src/config/storefront"
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
@@ -36,5 +37,9 @@ module.exports = defineConfig({
     { resolve: "./src/modules/specs" },
     { resolve: "./src/modules/editorial" },
     { resolve: "./src/modules/ubigeo-shipping" },
+    {
+      resolve: "./src/modules/sunat-billing",
+      options: { facturas: REGIME_CONFIG.facturas },
+    },
   ],
 })

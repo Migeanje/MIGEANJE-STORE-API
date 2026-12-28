@@ -99,6 +99,28 @@ medusaIntegrationTestRunner({
         return data.map((row: { order_id: string }) => row.order_id)
       }
 
+      /** The contact and receipt steps: completion needs a receipt type. */
+      const postBoleta = async (cartId: string) => {
+        for (const body of [
+          {
+            type: null,
+            document_type: "dni",
+            document_number: "12345678",
+            customer_name: "Ana Quispe",
+          },
+          { type: "boleta" },
+        ]) {
+          const response = await api.post(
+            `/store/carts/${cartId}/receipt`,
+            body,
+            store(),
+          )
+          if (response.status !== 200) {
+            throw new Error(`Receipt step failed: ${response.status}`)
+          }
+        }
+      }
+
       const newCart = async () => {
         const response = await api.post(
           "/store/carts",
@@ -109,7 +131,9 @@ medusaIntegrationTestRunner({
           },
           store(),
         )
-        return response.data.cart.id as string
+        const cartId = response.data.cart.id as string
+        await postBoleta(cartId)
+        return cartId
       }
 
       const createSession = async (

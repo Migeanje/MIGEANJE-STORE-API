@@ -42,6 +42,7 @@ The order number is never a credential ([ADR 0002](adr/0002-order-number.md), de
 | `variant_unavailable` | Cart `validate` hooks | F1 "Agotado" copy |
 | `backorder_override_not_allowed` | Add-to-cart hook | Generic error; the storefront never sends `allow_backorder` |
 | `receipt_required` | Completion hook ([sunat-billing](data-model/sunat-billing.md)) | Back to the receipt step |
+| `receipt_contact_required` | `POST /store/carts/:id/receipt` with a boleta and no DNI or CE saved | Back to the contact step |
 | `factura_not_enabled` | Receipt route, completion hook | Boleta only |
 | `favorites_limit` | Favorites route ([customer favorites](data-model/customer-favorites.md)) | "Tu lista de favoritos está llena: quita uno para guardar otro." |
 | `invalid_product` (404) | Favorites route | F1 copy |
@@ -220,11 +221,11 @@ Paths marked "this map" are named here for the first time (proposed). The others
 | GET | `/store/review-rubrics` | editorial | public | Criteria per category for `/como-elegimos` | This map; editorial |
 | GET | `/store/variant-availability` | Availability application code (`variantAvailability`) | public | `{ variant_availability: [{ variant_id, status, lead_time_days, max_quantity }] }`, batch `variant_id`; 1–200 ids, else 400 `invalid_data`; unknown or hidden ids omitted | [ADR 0007](adr/0007-availability-mapping.md), decision 6 |
 | POST | `/store/restock-requests` | procurement | public, throttled | "Avísame" for `unavailable` variants; same answer whether the email was there | ADR 0007, decision 4; [procurement](data-model/procurement.md) |
-| GET | `/store/ubigeo` | ubigeo-shipping | public | The whole ubigeo tree | [ubigeo-shipping](data-model/ubigeo-shipping.md) |
-| GET | `/store/shipping-rates` | ubigeo-shipping | public | Zone, price and transit days | ubigeo-shipping |
-| GET | `/store/carts/:id/delivery-estimate` | ubigeo-shipping, with availability lead times | guest (cart id) | Delivery dates for the cart | ubigeo-shipping |
-| POST | `/store/carts/:id/receipt` | sunat-billing | guest (cart id) | The contact step's DNI or CE with no type (C1), then boleta, or factura when enabled | [sunat-billing](data-model/sunat-billing.md) |
-| GET | `/store/carts/:id/receipt` | sunat-billing | guest (cart id) | The cart's receipt request, to rebuild the draft | This map |
+| GET | `/store/ubigeo` | ubigeo-shipping | public | `{ ubigeo: [{ code, name, iso_3166_2, provincias: [{ code, name, distritos: [{ code, name }] }] }] }`: the whole tree | [ubigeo-shipping](data-model/ubigeo-shipping.md) |
+| GET | `/store/shipping-rates` | ubigeo-shipping | public | `{ shipping_rates: [{ zone, name, amount, currency_code, transit_days: { min, max } }] }`: the cheapest store option with a flat PEN price per zone, in major units. A zone without one is omitted | ubigeo-shipping |
+| GET | `/store/carts/:id/delivery-estimate` | ubigeo-shipping, with availability lead times | guest (cart id) | `{ delivery_estimate: null \| { delivery_from, delivery_to, transit_days: { min, max }, lead_time_days: { min, max } \| null } }`, counted from the request. Null without a shipping method. 500 when the `holiday` table has no dates for a delivery year. `lead_time_days` is null until procurement exists | ubigeo-shipping |
+| POST | `/store/carts/:id/receipt` | sunat-billing | guest (cart id) | Contact step (C1): `{ type: null, document_type: "dni" \| "ce", document_number, customer_name }`. Receipt step: `{ type: "boleta" }`, or `{ type: "factura", document_number, customer_name, fiscal_address }`. Codes: `receipt_contact_required`, `factura_not_enabled`. Answers the same body as the GET | [sunat-billing](data-model/sunat-billing.md) |
+| GET | `/store/carts/:id/receipt` | sunat-billing | guest (cart id) | `{ receipt: null \| { type, document_type, document_number, customer_name, fiscal_address } }`, to rebuild the draft. Null for a completed cart, so an old cart id does not reveal a document | This map |
 | GET | `/store/carts/:id/payment-reconciliation` | culqi | guest (cart id) | Whether the cart has an open reconciliation record | [ADR 0005](adr/0005-culqi-payments.md), decision 15; [culqi](data-model/culqi.md) |
 | POST | `/store/order-tracking` | Order-tracking application code | public, throttled | Guest tracking by number and email | ADR 0002, decisions 3–5; path from this map |
 | GET | `/store/order-confirmations/:order_id` | Order-tracking application code | guest (order id), first hour | Confirmation for the browser that paid | This map |

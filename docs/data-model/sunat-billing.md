@@ -32,6 +32,8 @@ The receipt the customer chose at checkout. One per cart, through a module link.
 
 Posting the receipt step again updates the cart's request in place.
 
+Built in F3c (the other models are not yet): module key `sunat_billing`, linkable `receiptRequest`, read from the cart as `receipt_request`. A factura body has no `document_type`; the module sets `ruc`. A receipt change locks on the cart ID, as completion does, so the two cannot interleave.
+
 The request is created at the contact step, not the receipt step (decision D5, 2026-11-13; contract map C1):
 
 - The contact step writes the buyer's DNI or CE and name, with `type` null. The document survives a reload, and the checkout draft can rebuild the contact step from it.
@@ -116,6 +118,7 @@ On a one-to-one link, `link.create` throws when the record is already linked to 
 The port other code calls. Generated CRUD methods follow the service factory names ([list method](https://docs.medusajs.com/resources/service-factory-reference/methods/list)).
 
 - `upsertReceiptRequest(requestId | null, input)`: validates as F1 `receiptSchema` and `identityDocumentSchema`; refuses `factura` while the flag is off (`factura_not_enabled`).
+- `assertReceiptAllowsCompletion(type)`: throws `receipt_required` or `factura_not_enabled`. The completion hook calls it before the payment is authorized, and skips a cart that already has its order.
 - `createComprobante(request, { total, currency_code, taxable_amount, igv_amount })`: status `pending`, `regime` from the options.
 - `issue(comprobanteId)`: calls the issuer port. With `manual`, it records what the owner typed.
 - `recordAnswer(comprobanteId, { accepted, reason })`: `issued` → `accepted` or `rejected`.
