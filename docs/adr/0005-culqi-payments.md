@@ -24,7 +24,7 @@ Built and tested against a simulated Culqi server that follows the official API.
 | 11 | Before sending a refund, the provider reads the charge's refunds. One with the same amount that Medusa never recorded is adopted instead of sent again | The answer to a refund can be lost |
 | 11, 12 | A failed completion runs `cancelPayment` and then `refundPayment`. The second one claims the money the first returned and sends nothing | Observed in Medusa 2.22.7 |
 | 4, 8 | The `validate` hook also refuses to complete a cart whose order has no payment, and a cart with an authorized session but no order. The owner settles both by hand | Medusa would report an unpaid order as success, or place an order on money already returned |
-| 11, 12 | Refunds of one charge run one at a time. A waiting one works on fresh records. A refund that arrives with a copy lacking a recent one is refused for 10 seconds; a cancel never is | Medusa hands each request its own copy of the payment data and saves whole copies |
+| 11, 12 | Refunds of one charge run one at a time. A waiting one works on fresh records. A refund that arrives with a copy lacking a recent one is refused for 10 seconds. `cancelPayment` (the compensation of a failed completion) never is; canceling a paid order goes through `refundPayment`, so it can be refused too | Medusa hands each request its own copy of the payment data and saves whole copies |
 | 11 | The reason is always `solicitud_comprador` | The refund reason does not reach the provider (S7) |
 
 **Spikes.** Answered: S1, S2, S4, S7, S10, S11, S13. From documentation only: most of S3 (the script is `https://3ds.culqi.com`, and the result arrives as a `message` event). S5, S6, S8, S9, S12 and S14 wait for the sandbox.

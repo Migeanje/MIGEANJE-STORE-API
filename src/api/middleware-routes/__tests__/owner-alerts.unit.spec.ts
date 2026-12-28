@@ -7,7 +7,7 @@ import { throttleOrderTracking } from "../order-guards"
 const DEFECT_TEXT =
   "🟡 Migeanje Store: la tienda envió solicitudes sin una IP de cliente válida, así que no se pueden limitar por IP. Revisa que el servidor de la tienda envíe X-Forwarded-For."
 const OUTAGE_TEXT =
-  "🔴 Migeanje Store: Redis no responde desde hace más de 5 minutos y los intentos de pago pasan sin límite. Revisa que Redis esté funcionando."
+  "🔴 Migeanje Store: Redis no responde o no puede guardar datos desde hace más de 5 minutos y los intentos de pago pasan sin límite. Revisa que Redis esté funcionando y tenga memoria libre."
 
 const logger = { warn: jest.fn(), error: jest.fn() }
 const createNotifications = jest.fn()
@@ -148,6 +148,29 @@ describe("Redis down for cart completions (P37)", () => {
     expect(sent()).toEqual([OUTAGE_TEXT])
     await minutes(15)
     expect(sent()).toEqual([OUTAGE_TEXT, OUTAGE_TEXT])
+  })
+
+  it("alerts when Redis answers PING but refuses to write", async () => {
+    setRedisClient({ ...down, ping: up.ping } as unknown as Redis)
+    await complete()
+    await minutes(6)
+    expect(sent()).toEqual([OUTAGE_TEXT])
+  })
+
+  // A cart at its limit is refused without a write, so it proves nothing.
+  it("keeps watching after a refused attempt that wrote nothing", async () => {
+    setRedisClient(down)
+    await complete()
+    await minutes(4)
+    setRedisClient({
+      eval: async (script: string) => {
+        if (script.startsWith("-- reserve")) return [0, 10, 10]
+        throw new Error("OOM")
+      },
+    } as unknown as Redis)
+    await capCartCompletion(request() as never, response() as never, jest.fn())
+    await minutes(2)
+    expect(sent()).toEqual([OUTAGE_TEXT])
   })
 
   it("says nothing about two short failures hours apart", async () => {

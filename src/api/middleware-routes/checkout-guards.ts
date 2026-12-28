@@ -82,7 +82,6 @@ export const capCartCompletion = async (
 
     try {
       const { reserved } = await reserve(rules)
-      cartCapAnswered()
       if (!reserved) {
         return res.status(429).json({
           code: "throttled",
@@ -90,6 +89,8 @@ export const capCartCompletion = async (
           message: CAP_MESSAGE,
         })
       }
+      // Only now: a refusal writes nothing, so it does not prove Redis can.
+      cartCapAnswered()
     } catch (error) {
       if (!(error instanceof ThrottleUnavailableError)) {
         throw error

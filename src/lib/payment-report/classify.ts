@@ -134,16 +134,19 @@ export function classify(facts: Facts): Report {
     ) === "fully_refunded"
 
   /**
-   * What the rejected refunds of a charge leave to do. Culqi does not say which
-   * refund retries which, so each rejection needs its own later completion of
-   * the same amount; anything less clear is for the owner to check.
+   * The rejected refunds of a charge that nothing replaced yet, one per amount.
+   * Culqi does not say which refund retries which, so each rejection needs its
+   * own later completion of the same amount; anything less clear is for the
+   * owner to check, and none may hide another.
    */
-  const rejectionOf = (chargeId: string) => {
-    const own = refundsOf(chargeId)
-    const rejected = own
-      .filter(({ status }) => status === "rechazado")
-      .sort((a, b) => a.createdAt - b.createdAt)
+  const rejectionsOf = (chargeId: string) => {
+    const own = refundsOf(chargeId).sort((a, b) => a.createdAt - b.createdAt)
+    const rejected = own.filter(({ status }) => status === "rechazado")
     const completed = own.filter(({ status }) => status === "completa")
+    const open = own.filter(
+      ({ status }) => status === "pendiente" || status === "unknown",
+    )
+    // Oldest first on both sides: each rejection takes its nearest retry.
     const free = new Set(completed)
     const left = rejected.filter((refund) => {
       const retry = [...free].find(
@@ -152,23 +155,27 @@ export function classify(facts: Facts): Report {
       )
       return !retry || !free.delete(retry)
     })
-    const openCents = own
-      .filter(({ status }) => status === "pendiente" || status === "unknown")
-      .reduce((sum, { amountCents }) => sum + amountCents, 0)
-    const largest = left.reduce<ReportRefund | undefined>(
-      (found, refund) =>
-        found && found.amountCents > refund.amountCents ? found : refund,
-      undefined,
-    )
-    // A pending refund may well be the retry.
-    if (!largest || openCents >= largest.amountCents) return undefined
+    // Rejections of one amount may be attempts of one refund: the latest speaks.
+    const latest = new Map(left.map((refund) => [refund.amountCents, refund]))
+    let coveredCents = 0
+    const uncovered = [...latest.values()]
+      .sort((a, b) => b.amountCents - a.amountCents)
+      .filter(({ amountCents, createdAt }) => {
+        // An open refund made after the rejection may well be its retry.
+        const openCents = open
+          .filter((refund) => refund.createdAt >= createdAt)
+          .reduce((sum, refund) => sum + refund.amountCents, 0)
+        if (openCents - coveredCents < amountCents) return true
+        coveredCents += amountCents
+        return false
+      })
     const clear =
       left.length === 1 &&
-      openCents === 0 &&
+      open.length === 0 &&
       !completed.some(({ createdAt }) => createdAt >= rejected[0].createdAt) &&
       charges.has(chargeId) &&
       !moneyOf(chargeId).checkFirst
-    return { refund: largest, clear }
+    return { refunds: uncovered, clear }
   }
 
   const items: ReportItem[] = []
@@ -258,10 +265,9 @@ export function classify(facts: Facts): Report {
         ...(orderNumber ? { orderNumber } : {}),
       })
 
-    const rejection = rejectionOf(chargeId)
-    if (rejection) {
-      push(rejection.refund, "refund_rejected", !rejection.clear)
-      continue
+    const rejections = rejectionsOf(chargeId)
+    for (const refund of rejections.refunds) {
+      push(refund, "refund_rejected", !rejections.clear)
     }
     for (const refund of refundsOf(chargeId)) {
       if (refund.status === "pendiente") {
