@@ -7,12 +7,15 @@ import {
   createProductsWorkflow,
   createRegionsWorkflow,
   createSalesChannelsWorkflow,
+  createStockLocationsWorkflow,
   createTaxRegionsWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
+  linkSalesChannelsToStockLocationWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import Redis from "ioredis"
 import { setRedisClient } from "../../src/lib/redis-client"
+import { stockVariant } from "../support/checkout"
 
 jest.setTimeout(180 * 1000)
 
@@ -255,7 +258,7 @@ medusaIntegrationTestRunner({
                   {
                     title: "One",
                     options: { Size: "One" },
-                    manage_inventory: false,
+                    manage_inventory: true,
                     // The product workflow accepts price rules at runtime; its
                     // input type does not declare them.
                     prices: [
@@ -272,6 +275,19 @@ medusaIntegrationTestRunner({
           },
         })
         variantId = product.variants[0].id
+        const {
+          result: [location],
+        } = await createStockLocationsWorkflow(container).run({
+          input: { locations: [{ name: "Lima" }] },
+        })
+        await linkSalesChannelsToStockLocationWorkflow(container).run({
+          input: { id: location.id, add: [salesChannel.id] },
+        })
+        // These carts have no shipping method, so the item must not need one.
+        await container.resolve(Modules.INVENTORY).updateInventoryItems({
+          id: await stockVariant(container, variantId, location.id),
+          requires_shipping: false,
+        })
       })
 
       describe("attempt cap (M13)", () => {

@@ -7,6 +7,7 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import {
   createApiKeysWorkflow,
+  createInventoryLevelsWorkflow,
   createProductsWorkflow,
   createRegionsWorkflow,
   createSalesChannelsWorkflow,
@@ -30,6 +31,36 @@ export type Api = {
   get: (url: string, config?: object) => Promise<any>
   // biome-ignore lint/suspicious/noExplicitAny: loose HTTP answers.
   post: (url: string, body?: unknown, config?: object) => Promise<any>
+}
+
+/** Stocks a managed variant at a location where it has no level yet. */
+export const stockVariant = async (
+  container: MedusaContainer,
+  variantId: string,
+  locationId: string,
+  quantity = 1000,
+) => {
+  const query = container.resolve(ContainerRegistrationKeys.QUERY)
+  const {
+    data: [variant],
+  } = await query.graph({
+    entity: "product_variant",
+    fields: ["inventory_items.inventory_item_id"],
+    filters: { id: variantId },
+  })
+  const inventoryItemId = variant.inventory_items?.[0]?.inventory_item_id
+  await createInventoryLevelsWorkflow(container).run({
+    input: {
+      inventory_levels: [
+        {
+          inventory_item_id: inventoryItemId as string,
+          location_id: locationId,
+          stocked_quantity: quantity,
+        },
+      ],
+    },
+  })
+  return inventoryItemId as string
 }
 
 export type Checkout = {
@@ -161,7 +192,7 @@ export const setupCheckoutStore = async (
             {
               title: "One",
               options: { Size: "One" },
-              manage_inventory: false,
+              manage_inventory: true,
               // Price rules are accepted at runtime but not declared.
               prices: [
                 {
@@ -176,6 +207,8 @@ export const setupCheckoutStore = async (
       ],
     },
   })
+
+  await stockVariant(container, product.variants[0].id, location.id)
 
   const credentials = {
     email: "admin@example.com",
@@ -198,6 +231,9 @@ export const setupCheckoutStore = async (
 
   return {
     regionId: region.id,
+    salesChannelId: salesChannel.id,
+    locationId: location.id,
+    shippingProfileId: profile.id,
     variantId: product.variants[0].id,
     shippingOptionId: shippingOption.id,
     publishableKey: key.token,

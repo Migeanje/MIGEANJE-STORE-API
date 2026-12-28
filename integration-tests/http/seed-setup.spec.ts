@@ -8,6 +8,7 @@ import {
 } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { seedSetup } from "../../src/scripts/seed/setup"
+import { stockVariant } from "../support/checkout"
 
 jest.setTimeout(120 * 1000)
 
@@ -34,7 +35,11 @@ const cartForOneItem = async (
   container: MedusaContainer,
   // biome-ignore lint/suspicious/noExplicitAny: axios instance from the test runner
   api: any,
-  setup: { regionId: string; salesChannelId: string },
+  setup: {
+    regionId: string
+    salesChannelId: string
+    stockLocationId: string
+  },
 ) => {
   const {
     result: [apiKey],
@@ -60,7 +65,7 @@ const cartForOneItem = async (
             {
               title: "Único",
               options: { Modelo: "Único" },
-              manage_inventory: false,
+              manage_inventory: true,
               prices: [{ amount: SHELF_PRICE, currency_code: "pen" }],
             },
           ],
@@ -69,6 +74,8 @@ const cartForOneItem = async (
       ],
     },
   })
+
+  await stockVariant(container, product.variants[0].id, setup.stockLocationId)
 
   const response = await api.post(
     "/store/carts",

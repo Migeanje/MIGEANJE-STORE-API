@@ -38,9 +38,10 @@ The order number is never a credential ([ADR 0002](adr/0002-order-number.md), de
 
 | Code | Raised by | Storefront |
 |---|---|---|
-| `quantity_limit` | Cart `validate` hooks (ADR 0007, decision 5) | F1 quantity limit copy |
+| `quantity_limit` | Cart `validate` hooks: create, add, update, complete (ADR 0007, decision 5) | F1 quantity limit copy |
 | `variant_unavailable` | Cart `validate` hooks | F1 "Agotado" copy |
-| `backorder_override_not_allowed` | Add-to-cart hook | Generic error; the storefront never sends `allow_backorder` |
+| `insufficient_inventory` | Core: a new cart with `items` above the stock, or an update that keeps a quantity the stock no longer covers | F1 "Agotado" copy |
+| `backorder_override_not_allowed` | Create and add-to-cart hooks. The store routes refuse the field first, with `invalid_data` | Generic error; the storefront never sends `allow_backorder` |
 | `receipt_required` | Completion hook ([sunat-billing](data-model/sunat-billing.md)) | Back to the receipt step |
 | `receipt_contact_required` | `POST /store/carts/:id/receipt` with a boleta and no DNI or CE saved | Back to the contact step |
 | `factura_not_enabled` | Receipt route, completion hook | Boleta only |

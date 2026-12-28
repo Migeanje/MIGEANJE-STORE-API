@@ -6,21 +6,15 @@
 import type { RemoteQueryFunction } from "@medusajs/framework/types"
 import type { ReceiptType } from "../../modules/sunat-billing/domain/receipt"
 import type SunatBillingModuleService from "../../modules/sunat-billing/service"
+import { cartHasOrder } from "./cart-order"
 
 export const checkCartReceipt = async (
   cartId: string,
   query: Pick<RemoteQueryFunction, "graph">,
   billing: Pick<SunatBillingModuleService, "assertReceiptAllowsCompletion">,
 ): Promise<void> => {
-  const {
-    data: [link],
-  } = await query.graph({
-    entity: "order_cart",
-    fields: ["order_id"],
-    filters: { cart_id: cartId },
-  })
   // Completing again answers the order, whatever the flags say by now.
-  if (link?.order_id) {
+  if (await cartHasOrder(cartId, query)) {
     return
   }
   const {
