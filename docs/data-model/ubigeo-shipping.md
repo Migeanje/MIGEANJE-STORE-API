@@ -95,7 +95,7 @@ The port other code calls. Generated CRUD methods follow the service factory nam
 - `resolveDistrito(distritoCode)`: the same from the 6-digit code alone. Addresses carry only that code (see below).
 - `zoneOf(distritoCode)`: the F1 rule, kept in code: provincia `1501` → `lima_metro`; departamento `07` → `callao`; otherwise `rest_of_peru`.
 - `subdivisionOf(distritoCode)`: the address `province` value: `pe-lma` for provincia `1501`, else the departamento's `iso_3166_2`.
-- `transitFor(shippingOptionId)`: zone and transit days, through the link.
+- Zone and transit days of a shipping option are read with `query.graph` through the link, in `src/workflows/shipping`: a module cannot read its own link.
 - `addBusinessDays(date, days)`: skips Saturdays, Sundays and `holiday` dates. Dates are Lima calendar dates (`YYYY-MM-DD`); timestamps stay UTC (Engram #18). For delivery estimates only: the complaints deadline never calls it, because it counts holidays as business days (ADR 0006, decision 5; decision D11).
 - `estimateDelivery({ placedAt, transit, leadTimeDays })`: delivery days (transit plus lead time) and the `from` / `to` dates (F1 `quoteShipping` plus `deliveryWindow`).
 
@@ -144,7 +144,7 @@ Checkout steps:
 | `/envios-y-devoluciones` | Rate table: zone name, price, transit days. No cart, so a custom route |
 | `/checkout/confirmacion/[number]`, `/pedidos/seguimiento`, `/cuenta/pedidos` | The order's `delivery_estimate` |
 
-Proposed custom routes: `GET /store/ubigeo` (whole tree, cacheable), `GET /store/shipping-rates`, `GET /store/carts/:id/delivery-estimate`. The contract map (T8) fixes the names.
+Proposed custom routes: `GET /store/ubigeo` (whole tree, cacheable), `GET /store/shipping-rates`, `GET /store/carts/:id/delivery-estimate`. The contract map (T8) fixes the names. The estimate answers 500 when the `holiday` table has no dates for a delivery year, instead of a date that is too early: load the next year's holidays before December.
 
 ## Events
 
