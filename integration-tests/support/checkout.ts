@@ -242,16 +242,39 @@ export const checkoutDriver = (api: Api, store: () => CheckoutStore) => {
     return payment_collection.payment_sessions[0].id as string
   }
 
+  /** The contact and receipt steps of a boleta. */
+  const postBoleta = async (cartId: string) => {
+    const url = `/store/carts/${cartId}/receipt`
+    await ok(
+      api.post(
+        url,
+        {
+          type: null,
+          document_type: "dni",
+          document_number: "12345678",
+          customer_name: "Ana Quispe",
+        },
+        options(),
+      ),
+    )
+    await ok(api.post(url, { type: "boleta" }, options()))
+  }
+
   return {
     options,
     admin,
     ok,
     newSession,
+    postBoleta,
 
-    /** A cart ready to pay, with its Culqi session. */
+    /**
+     * A cart ready to pay, with its Culqi session. `receipt: false` leaves it
+     * without a receipt, so it cannot be completed yet.
+     */
     start: async (
       email = "buyer@example.com",
       data?: Record<string, unknown>,
+      { receipt = true } = {},
     ): Promise<Checkout> => {
       const { cart } = await ok(
         api.post(
@@ -286,6 +309,9 @@ export const checkoutDriver = (api: Api, store: () => CheckoutStore) => {
           options(),
         ),
       )
+      if (receipt) {
+        await postBoleta(cart.id)
+      }
       const { payment_collection } = await ok(
         api.post("/store/payment-collections", { cart_id: cart.id }, options()),
       )

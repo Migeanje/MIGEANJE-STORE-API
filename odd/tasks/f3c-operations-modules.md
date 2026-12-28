@@ -21,14 +21,25 @@
   4. `GET /store/variant-availability?variant_id[]=…` -> 200 `{ "variant_availability": [ { "variant_id", "status": "in_stock"|"backorder"|"unavailable", "lead_time_days": { "min", "max" } | null, "max_quantity" } ] }`; "rules of ADR 0007 points 1-3."; "backorder variants answer "unavailable" until SupplierOffer exists".
   - Common: "ids repeatable, also with a single id; at least 100 ids per call; unknown ids and unpublished products omitted, never 404; no ids -> 400 invalid_data."
   - Assumptions: a product outside the publishable key's sales channels, and an inactive or internal category, count as unknown. More than 200 distinct ids answers 400.
-- S10 — F4 request #857: `GET /store/ubigeo`, `POST` and `GET /store/carts/:id/receipt`, `GET /store/shipping-rates`, `GET /store/carts/:id/delivery-estimate`, completion code `receipt_required`. Exact shapes in Engram #857; "if the data model says otherwise, the data model wins". Detailed here when its slice starts.
+- S10 — F4 request #857, "GET /store/ubigeo blocks part of slice 3 (address book); the rest blocks slice 4 (checkout)". "If the data model says otherwise, the data model wins". Final shapes (publishable key, no session; the cart id is the credential):
+  1. `GET /store/ubigeo` -> 200 `{ "ubigeo": [ { "code", "name", "iso_3166_2", "provincias": [ { "code", "name", "distritos": [ { "code", "name" } ] } ] } ] }`.
+  2. `POST /store/carts/:id/receipt`. The fields are those of `receipt_request` (data model names replace F4's `document`, `name`, `ruc`, `business_name`). Posting again updates in place.
+     - Contact step (C1, D5): `{ "type": null, "document_type": "dni"|"ce", "document_number", "customer_name" }`.
+     - Receipt step: `{ "type": "boleta" }`; it keeps the contact document. Without one (no request yet, or a RUC from a factura): 400 code `receipt_contact_required`.
+     - `{ "type": "factura", "document_number" (RUC), "customer_name" (razón social), "fiscal_address" }` when enabled, otherwise 400 code `factura_not_enabled`.
+     - Unknown cart: 404. Completed cart: 400 `not_allowed`. Bad fields: 400 `invalid_data`, without echoing the document.
+  3. `GET /store/carts/:id/receipt` -> 200 `{ "receipt": null | { "type": null|"boleta"|"factura", "document_type": "dni"|"ce"|"ruc", "document_number", "customer_name", "fiscal_address": string|null } }`. "POST answers the same body as GET." Unknown cart: 404. Completed cart: `null`, so an old cart id does not reveal a DNI (assumption).
+  4. `GET /store/shipping-rates` -> 200 `{ "shipping_rates": [ { "zone": "lima_metro"|"callao"|"rest_of_peru", "name", "amount", "currency_code": "pen", "transit_days": { "min", "max" } } ] }`, in that zone order; `amount` in major units, as Medusa.
+  5. `GET /store/carts/:id/delivery-estimate` -> 200 `{ "delivery_estimate": null | { "delivery_from": "YYYY-MM-DD", "delivery_to": "YYYY-MM-DD", "transit_days": { "min", "max" }, "lead_time_days": { "min", "max" } | null } }`; "null while the cart has no shipping method". `delivery_from` and `delivery_to` are the data model's names for F4's `earliest` and `latest`. `lead_time_days` is null until procurement exists.
+  6. Completion hook: "code "receipt_required" when the cart has no receipt type"; `factura_not_enabled` for a factura while the flag is off. A repeated completion of a cart that already has its order still answers the order.
+  - Only the `receipt_request` model of the sunat-billing module is built here; the rest is S4.
 - S11 — F4 request #856: `validate` hooks on add, update and complete with codes `quantity_limit`, `variant_unavailable`, `backorder_override_not_allowed` (ADR 0007 point 5). "`code` must reach the JSON body."
 
 ## Tasks
 
-- [x] T1 — S1. Recheck of the payment corrections. Route: two read-only verifiers (L4, L5); fixes D1–D5 inline, verified (L10, L11). Branch `fix/f3c-payments-recheck`.
+- [x] T1 — S1. Recheck of the payment corrections. Route: two read-only verifiers (L4, L5); fixes D1–D5 inline, verified (L10, L11). Merged: PR #19, 9588a4a.
 - [x] T2 — S9. Catalog read routes. Route: delegated writer (owner preference: use the gentle-ai subagents). Branch `feat/f3c-catalog-read-routes`. Merged: PR #18, b64adba.
-- [ ] T3 — S10. Checkout routes, with `receipt_request` of sunat-billing brought forward.
+- [ ] T3 — S10. Checkout routes, branch `feat/f3c-checkout-routes`. Route: two parallel writers with disjoint surfaces: T3a ubigeo, shipping-rates and delivery-estimate (S10.1, 4, 5); T3b sunat-billing `receipt_request`, its routes and the completion hook (S10.2, 3, 6). The parent edits the shared docs.
 - [ ] T4 — S11. Cart availability hooks.
 - [ ] T5 — S2. Complaints module and alerts.
 - [ ] T6 — S3. Procurement module.
@@ -46,7 +57,9 @@
 - P5 — 200 bracketed ids make a URL of about 10 KB; a proxy with an 8 KB limit would refuse it. Check when the deployment is chosen (F5).
 - P6 — With several sales channels on one key, availability reads the first channel that sells the product. The MVP has one channel and one location (ADR 0007).
 - P7 — `spec-schemas` reads one schema per category, up to 200 at once (T2 review, R3-002). With 9 categories it does not matter; batch it if they grow.
-- P8 — Daily report, low: a later pending refund larger than a rejected one, or one that matches two equal rejections, is taken for the retry, so the rejection shows only after the pending one completes. An orphan or duplicate charge with a partial refund says "devuélvelo" without the remaining amount (the line above shows what was returned). One charge with many rejected amounts can push others out of the 10 listed.
+- P8 — Daily report, low: a later pending refund larger than a rejected one, or one that matches two equal rejections, is taken for the retry, so the rejection shows only after the pending one completes. An orphan or duplicate charge with a partial refund says "devuélvelo" without the remaining amount (the line above shows what was returned). One charge with many rejected amounts can push others out of the 10 listed. Two rejections of different amounts, each followed by its own pending retry, can add one extra "comprueba" line: a false alarm (T1 review, R3-001 and R4-001); fix it by assigning each open refund to one rejection.
+- P9 — Load the 2028 holidays before December 2027: the delivery estimate answers 500 for a year without any. It cannot detect a year loaded only in part.
+- P10 — The receipt lock works within one process, like core's: no locking provider is configured (with F3b P36, P38, P39). A receipt change that waits more than 30 s for a completion answers 500.
 
 ## Log
 
@@ -71,3 +84,7 @@
   - One older test expected the pending refund to be left out beside a larger rejected one; it held D2 and now expects both.
   - Checks: unit 474 (report, alerts, api), `payment-report` 7, `throttle-core` 16, lint and typecheck clean. Risk: item 6 before the fix (no test caught it); money report, so an independent verifier runs.
 - L11 (2026-12-27) — T1 fix, independent verifier: D1–D5 PASS; 678,695 random refund sets, no violation, while main violated the same rules tens of thousands of times; mutants of each fix are caught by the tests. One edge of D1 closed test-first: a completion refused by the cap writes nothing, so it no longer ends the outage watch. The rest → P8.
+- L12 (2026-12-27) — T1 merged. Native review (risk, reliability, resilience) approved; its one warning → P8. T3 started after a read-only map of the slice; no owner decision was open.
+- L13 (2026-12-27) — T3a and T3b built in parallel, test-first (RED: 9 shipping cases, 24 receipt cases, 3 unit suites). GREEN: `shipping-routes` 12, `cart-receipt` 24, `checkout-guards` 12, `culqi-checkout` 24, `payment-report` 7, `order-views` 10, module 19, unit 175, lint and typecheck clean. With the simulated Culqi, a completion refused with `receipt_required` sends no charge; after the receipt it charges once. The holiday guard is new: the service answers an early date for a year without holidays.
+- L14 (2026-12-27) — Local runs: every HTTP test deletes `throttle:*` in Redis, so two HTTP suites at once break `checkout-guards`. Give each parallel run its own index, for example `REDIS_URL=redis://localhost:6379/2`.
+- Risk of T3: item 3 (completion now refuses a cart without a receipt, as F4 asked) and item 4 (lock against completion).

@@ -1,0 +1,226 @@
+{
+  "namespaces": [
+    "public"
+  ],
+  "name": "public",
+  "tables": [
+    {
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": true,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "boleta",
+            "factura"
+          ],
+          "mappedType": "enum"
+        },
+        "document_type": {
+          "name": "document_type",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "dni",
+            "ce",
+            "ruc"
+          ],
+          "mappedType": "enum"
+        },
+        "document_number": {
+          "name": "document_number",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "customer_name": {
+          "name": "customer_name",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "fiscal_address": {
+          "name": "fiscal_address",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        }
+      },
+      "name": "receipt_request",
+      "schema": "public",
+      "indexes": [
+        {
+          "keyName": "IDX_receipt_request_deleted_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_receipt_request_deleted_at\" ON \"receipt_request\" (\"deleted_at\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "receipt_request_pkey",
+          "columnNames": [
+            "id"
+          ],
+          "composite": false,
+          "constraint": true,
+          "primary": true,
+          "unique": true
+        }
+      ],
+      "checks": [
+        {
+          "name": "receipt_request_ruc_iff_factura",
+          "expression": "(document_type = 'ruc') = (type IS NOT DISTINCT FROM 'factura')",
+          "definition": "check (((document_type = 'ruc') = (type IS NOT DISTINCT FROM 'factura')))"
+        },
+        {
+          "name": "receipt_request_fiscal_address_iff_factura",
+          "expression": "(fiscal_address IS NOT NULL) = (type IS NOT DISTINCT FROM 'factura')",
+          "definition": "check (((fiscal_address IS NOT NULL) = (type IS NOT DISTINCT FROM 'factura')))"
+        },
+        {
+          "name": "receipt_request_dni_format",
+          "expression": "document_type <> 'dni' OR document_number ~ '^[0-9]{8}$'",
+          "definition": "check ((document_type <> 'dni' OR document_number ~ '^[0-9]{8}$'))"
+        },
+        {
+          "name": "receipt_request_ce_format",
+          "expression": "document_type <> 'ce' OR document_number ~ '^[A-Z0-9]{9,12}$'",
+          "definition": "check ((document_type <> 'ce' OR document_number ~ '^[A-Z0-9]{9,12}$'))"
+        },
+        {
+          "name": "receipt_request_ruc_format",
+          "expression": "document_type <> 'ruc' OR document_number ~ '^(10|20)[0-9]{9}$'",
+          "definition": "check ((document_type <> 'ruc' OR document_number ~ '^(10|20)[0-9]{9}$'))"
+        },
+        {
+          "name": "receipt_request_customer_name_length",
+          "expression": "btrim(customer_name) <> '' AND char_length(customer_name) <= 150",
+          "definition": "check ((btrim(customer_name) <> '' AND char_length(customer_name) <= 150))"
+        },
+        {
+          "name": "receipt_request_fiscal_address_length",
+          "expression": "btrim(fiscal_address) <> '' AND char_length(fiscal_address) <= 200",
+          "definition": "check ((btrim(fiscal_address) <> '' AND char_length(fiscal_address) <= 200))"
+        }
+      ],
+      "foreignKeys": {},
+      "nativeEnums": {}
+    }
+  ],
+  "nativeEnums": {}
+}
