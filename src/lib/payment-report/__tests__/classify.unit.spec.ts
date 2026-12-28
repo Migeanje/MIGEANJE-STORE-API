@@ -258,7 +258,86 @@ describe("classify", () => {
       })
       expect(report.items).toMatchObject([
         { kind: "refund_rejected", amountCents: 10000, checkFirst: true },
+        { kind: "refund_pending" },
       ])
+      expect(writeReport(report, NOW)).toContain("no pidas otra")
+    })
+
+    it("lists rejected refunds of different amounts, each to be checked", () => {
+      const report = one(order(["chr_1"]), {
+        refunds: [
+          { ...rejected("ref_1", 50), amountCents: 1500 },
+          rejected("ref_2", 40),
+        ],
+      })
+      expect(report.items).toMatchObject([
+        { kind: "refund_rejected", amountCents: 1500, checkFirst: true },
+        { kind: "refund_rejected", amountCents: 1000, checkFirst: true },
+      ])
+    })
+
+    it("keeps the rejected refund that the pending one does not cover", () => {
+      const report = one(order(["chr_1"]), {
+        refunds: [
+          { ...rejected("ref_1", 50), amountCents: 1500 },
+          rejected("ref_2", 40),
+          refund({ id: "ref_3", amountCents: 1500, status: "pendiente" }),
+        ],
+      })
+      expect(report.items).toMatchObject([
+        { kind: "refund_rejected", amountCents: 1000, checkFirst: true },
+        { kind: "refund_pending", amountCents: 1500 },
+      ])
+    })
+
+    it("speaks only of the pending refund that retries two attempts", () => {
+      const report = one(order(["chr_1"]), {
+        refunds: [
+          rejected("ref_1", 50),
+          rejected("ref_2", 40),
+          refund({ id: "ref_3", amountCents: 1000, status: "pendiente" }),
+        ],
+      })
+      expect(kinds(report)).toEqual(["refund_pending"])
+    })
+
+    it("does not take a pending refund made before the rejection for its retry", () => {
+      const report = one(order(["chr_1"]), {
+        refunds: [
+          refund({
+            id: "ref_1",
+            amountCents: 2000,
+            status: "pendiente",
+            createdAt: NOW - 50 * 60_000,
+          }),
+          rejected("ref_2", 40),
+        ],
+      })
+      expect(report.items).toMatchObject([
+        { kind: "refund_rejected", amountCents: 1000, checkFirst: true },
+        { kind: "refund_pending", amountCents: 2000 },
+      ])
+    })
+
+    // Culqi lists the newest first, so the order of the list varies here.
+    it.each([
+      ["newest first", ["ref_4", "ref_3", "ref_2", "ref_1"]],
+      ["oldest first", ["ref_1", "ref_2", "ref_3", "ref_4"]],
+    ])("matches each rejection with its own retry, %s", (_name, ids) => {
+      const minutes: Record<string, number> = {
+        ref_1: 50,
+        ref_2: 40,
+        ref_3: 30,
+        ref_4: 20,
+      }
+      const report = one(order(["chr_1"]), {
+        charges: [charge("chr_1", { amountRefunded: 2000 })],
+        refunds: ids.map((id) => ({
+          ...rejected(id, minutes[id]),
+          status: ["ref_1", "ref_3"].includes(id) ? "rechazado" : "completa",
+        })),
+      })
+      expect(report.items).toEqual([])
     })
 
     it("asks to check when the charge shows a refund the list lacks", () => {

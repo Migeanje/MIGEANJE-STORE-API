@@ -27,7 +27,7 @@
 ## Tasks
 
 - [ ] T1 — S1. Recheck of the payment corrections. Route: two read-only verifiers (done, L4 and L5); fixes D1–D5 in their own PR, still open.
-- [ ] T2 — S9. Catalog read routes. Route: delegated writer (owner preference: use the gentle-ai subagents). Branch `feat/f3c-catalog-read-routes`.
+- [x] T2 — S9. Catalog read routes. Route: delegated writer (owner preference: use the gentle-ai subagents). Branch `feat/f3c-catalog-read-routes`. Merged: PR #18, b64adba.
 - [ ] T3 — S10. Checkout routes, with `receipt_request` of sunat-billing brought forward.
 - [ ] T4 — S11. Cart availability hooks.
 - [ ] T5 — S2. Complaints module and alerts.
@@ -39,12 +39,13 @@
 
 ## Pending
 
-- P1 — Canceling a captured order goes through `refundPayment`, not `cancelPayment`, so the refund queue can still refuse it for a few seconds when Medusa's copy of a just-made refund is stale. The order is canceled, the rest is not returned, and `culqi_refund_failed` is logged. Low severity; related to F3b P39 and P47. ADR 0005 says "a cancel never is": correct the wording in the recheck PR.
+- P1 — Canceling a captured order goes through `refundPayment`, not `cancelPayment`, so the refund queue can still refuse it for a few seconds when Medusa's copy of a just-made refund is stale. The order is canceled, the rest is not returned, and `culqi_refund_failed` is logged. Low severity; related to F3b P39 and P47. ADR 0005 now says so.
 - P2 — `toCentimos(amount)` runs before the failure logger (`culqi-payment/service.ts:157`): a refund with a fraction of a céntimo fails without a `culqi_refund_failed` line.
 - P3 — An approved charge with the wrong amount clears the in-memory `unanswered` entry; a replaced session then relies on Culqi listing that charge (F3b P38, P45).
 - P4 — If Telegram accepts a message but its answer times out, the report job can send it up to 4 more times (not proved).
 - P5 — 200 bracketed ids make a URL of about 10 KB; a proxy with an 8 KB limit would refuse it. Check when the deployment is chosen (F5).
 - P6 — With several sales channels on one key, availability reads the first channel that sells the product. The MVP has one channel and one location (ADR 0007).
+- P7 — `spec-schemas` reads one schema per category, up to 200 at once (T2 review, R3-002). With 9 categories it does not matter; batch it if they grow.
 
 ## Log
 
@@ -60,3 +61,11 @@
   - D5 (low, older; F3b P51): a pending refund created before the rejection hides the rejection (`classify.ts:168`).
 - L6 (2026-12-26) — T2 built: four routes, `parseBatchIds` (1–200 ids), the pure `variantAvailability` and `readVariantAvailability(container, variantIds, salesChannelId)`, reusable by the cart hooks. Offers are `null` until procurement. RED: 13 HTTP cases and both unit suites failed first. GREEN: unit 21, `catalog-routes` 17, `seed-all` 9, lint and typecheck clean. Against the seeded `medusa_f3c`: 19 products, 142 of 142 spec values, 8 reviews, 56 variants. `graphRows` moved to `src/lib/graph-rows.ts`. Risk: item 2 (the publication and sales channel filters keep hidden data hidden).
 - L7 (2026-12-26) — T2, independent verifier: S9 PASS, no leak of draft, deleted, hidden or other-channel data. One defect fixed test-first: a NUL byte in an id answered 500, now 400. The HTTP fixture now holds another channel's stock, so the location filter is pinned. Medusa caches the availability read only when a caching module is registered; none is.
+- L8 (2026-12-26) — T2 native review (risk, reliability): approved and acknowledged. R3-001 (empty sheet list) refuted: `listResolvedSpecs` returns `[]`. R3-002 → P7.
+- L9 (2026-12-27) — Owner merged PR #18 and fixed the order: "1. El arreglo de db31457: las 4 regresiones del reporte diario y de la alerta de Redis. Toca dinero: verificador independiente. 2. El pedido #857 [...] 3. El pedido #856 [...] 4. Después: reclamos, compras, sunat-billing, widget NRUS y admin." "No commitees la carpeta .codegraph/ del worktree. Recordá levantar tu servidor con --port 9001 y no tocar el del 9000."
+- L10 (2026-12-27) — T1 fix, branch `fix/f3c-payments-recheck`, test-first (8 unit tests RED, then GREEN):
+  - D1: the watch writes to Redis (`probeStore`) instead of `PING`. Proved on an isolated Redis: out of memory and as a read-only replica, `PING` answers `PONG` and the write fails. The alert text now says "no responde o no puede guardar datos".
+  - D2, D3, D5: every rejected refund that nothing replaced is listed, one per amount, beside the open ones. An open refund covers a rejection only when it is later.
+  - D4: completions are matched oldest first.
+  - One older test expected the pending refund to be left out beside a larger rejected one; it held D2 and now expects both.
+  - Checks: unit 474 (report, alerts, api), `payment-report` 7, `throttle-core` 16, lint and typecheck clean. Risk: item 6 before the fix (no test caught it); money report, so an independent verifier runs.

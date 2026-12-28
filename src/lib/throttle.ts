@@ -107,9 +107,13 @@ const toCount = (value: unknown): number => {
   return parsed
 }
 
-/** Resolves when Redis answers; throws `ThrottleUnavailableError` otherwise. */
-export const pingStore = async (): Promise<void> => {
-  await run((redis) => redis.ping())
+/**
+ * Resolves when Redis takes a write like the throttles' own, on a key no guard
+ * reads; throws `ThrottleUnavailableError` otherwise. `PING` is not enough: a
+ * Redis out of memory, or a read-only replica, answers it and refuses writes.
+ */
+export const probeStore = async (): Promise<void> => {
+  await run((redis) => redis.eval(HIT_SCRIPT, 1, throttleKey("probe"), 60))
 }
 
 /** Current hits for each rule, in order. Missing or expired keys count 0. */

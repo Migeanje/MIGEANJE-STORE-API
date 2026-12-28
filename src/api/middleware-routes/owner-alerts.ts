@@ -1,6 +1,6 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { alertOncePerHour } from "../../lib/admin-alert"
-import { pingStore } from "../../lib/throttle"
+import { probeStore } from "../../lib/throttle"
 
 /** The alerts that guards send to the owner as soon as they happen (L51). */
 
@@ -8,7 +8,7 @@ const STOREFRONT_DEFECT_TEXT =
   "🟡 Migeanje Store: la tienda envió solicitudes sin una IP de cliente válida, así que no se pueden limitar por IP. Revisa que el servidor de la tienda envíe X-Forwarded-For."
 
 const CAP_OUTAGE_TEXT =
-  "🔴 Migeanje Store: Redis no responde desde hace más de 5 minutos y los intentos de pago pasan sin límite. Revisa que Redis esté funcionando."
+  "🔴 Migeanje Store: Redis no responde o no puede guardar datos desde hace más de 5 minutos y los intentos de pago pasan sin límite. Revisa que Redis esté funcionando y tenga memoria libre."
 
 const CAP_OUTAGE_MS = 5 * 60 * 1000
 const WATCH_EVERY_MS = 60 * 1000
@@ -29,7 +29,7 @@ export const cartCapAnswered = (): void => {
 
 /**
  * P37, ADR 0005 decision 4: completions pass uncounted for over 5 minutes. The
- * first failure starts a watch that asks Redis every minute until it answers:
+ * first failure starts a watch that writes to Redis every minute until it can:
  * with few customers, completions alone cannot tell one long outage from two
  * short failures.
  */
@@ -40,7 +40,7 @@ export const cartCapUnavailable = (container: MedusaContainer): void => {
   const since = Date.now()
   const started = setInterval(async () => {
     try {
-      await pingStore()
+      await probeStore()
       if (watch === started) {
         cartCapAnswered()
       }
