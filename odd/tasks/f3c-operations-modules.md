@@ -63,7 +63,7 @@
 - [x] T2 — S9. Catalog read routes. Route: delegated writer (owner preference: use the gentle-ai subagents). Branch `feat/f3c-catalog-read-routes`. Merged: PR #18, b64adba.
 - [x] T3 — S10. Checkout routes, branch `feat/f3c-checkout-routes`. Route: two parallel writers with disjoint surfaces: T3a ubigeo, shipping-rates and delivery-estimate (S10.1, 4, 5); T3b sunat-billing `receipt_request`, its routes and the completion hook (S10.2, 3, 6). The parent edits the shared docs. Merged: PR #20, 5650399.
 - [x] T4 — S11. Cart availability hooks. Route: one delegated writer, then an independent verifier. Merged: PR #21, 374a331.
-- [ ] T4b — S12. Email links in development, branch `feat/f3c-dev-email-links`. Route: inline.
+- [x] T4b — S12. Email links in development. Route: inline. Merged: PR #22, ffa3ea7.
 - [ ] T5 — S2. Complaints module and alerts, branch `feat/f3c-complaints`. Delegated writers, at most two at a time (the laptop is short of memory), then an independent verifier:
   - [x] T5a: module core, numbering, immutability, provider configuration (S2.1, 6, 8, 10). First.
   - [x] T5b: filing, constancia and copy (S2.2–5).
