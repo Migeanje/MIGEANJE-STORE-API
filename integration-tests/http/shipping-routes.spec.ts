@@ -317,6 +317,25 @@ medusaIntegrationTestRunner({
       expect(response.data).toEqual({ delivery_estimate: null })
     })
 
+    it("fails when only the last delivery date passes the calendar's end", async () => {
+      const cartId = await createShippedCart("callao", "pe-cal")
+      const service = ubigeoOf(getContainer())
+      const [transit] = await service.listTransitTimes({ zone: "callao" })
+      // About 14 months of business days: always reaches another year.
+      await service.updateTransitTimes({ id: transit.id, max_days: 300 })
+      const year = new Date().getUTCFullYear()
+      const later = await service.listHolidays(
+        { date: { $gt: `${year}-12-31` } },
+        { take: null },
+      )
+      await service.deleteHolidays(later.map(({ id }) => id))
+
+      const response = await get(`carts/${cartId}/delivery-estimate`)
+
+      expect(response.status).toBe(500)
+      expect(response.data.message).toContain("holiday calendar")
+    })
+
     it("fails instead of guessing when the holiday calendar ends early", async () => {
       const cartId = await createShippedCart("callao", "pe-cal")
       const service = ubigeoOf(getContainer())

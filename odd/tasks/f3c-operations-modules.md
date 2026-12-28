@@ -60,6 +60,8 @@
 - P8 — Daily report, low: a later pending refund larger than a rejected one, or one that matches two equal rejections, is taken for the retry, so the rejection shows only after the pending one completes. An orphan or duplicate charge with a partial refund says "devuélvelo" without the remaining amount (the line above shows what was returned). One charge with many rejected amounts can push others out of the 10 listed. Two rejections of different amounts, each followed by its own pending retry, can add one extra "comprueba" line: a false alarm (T1 review, R3-001 and R4-001); fix it by assigning each open refund to one rejection.
 - P9 — Load the 2028 holidays before December 2027: the delivery estimate answers 500 for a year without any. It cannot detect a year loaded only in part.
 - P10 — The receipt lock works within one process, like core's: no locking provider is configured (with F3b P36, P38, P39). A receipt change that waits more than 30 s for a completion answers 500.
+- P11 — A NUL byte in a cart id answers 500 on the receipt and estimate routes, as core's own `GET /store/carts/:id` does. A shipping option with both a plain and a region-ruled PEN price shows the plain one in `shipping-rates`; the seed creates none.
+- P12 — Every `receipt_required` refusal uses one of the 10 completion attempts per cart and hour (M13). The storefront should post the receipt before it completes.
 
 ## Log
 
@@ -88,3 +90,4 @@
 - L13 (2026-12-27) — T3a and T3b built in parallel, test-first (RED: 9 shipping cases, 24 receipt cases, 3 unit suites). GREEN: `shipping-routes` 12, `cart-receipt` 24, `checkout-guards` 12, `culqi-checkout` 24, `payment-report` 7, `order-views` 10, module 19, unit 175, lint and typecheck clean. With the simulated Culqi, a completion refused with `receipt_required` sends no charge; after the receipt it charges once. The holiday guard is new: the service answers an early date for a year without holidays.
 - L14 (2026-12-27) — Local runs: every HTTP test deletes `throttle:*` in Redis, so two HTTP suites at once break `checkout-guards`. Give each parallel run its own index, for example `REDIS_URL=redis://localhost:6379/2`.
 - Risk of T3: item 3 (completion now refuses a cart without a receipt, as F4 asked) and item 4 (lock against completion).
+- L15 (2026-12-27) — T3, independent verifier: S10 items 1–6 PASS. No path charges without an order, charges twice or blocks recovery: 3DS and a lost answer, each with the contact posted again in between, end with one charge and one order. No `fields=` query exposes the document. Its two proposed tests are added (lost charge, calendar end). The rest → P11, P12.

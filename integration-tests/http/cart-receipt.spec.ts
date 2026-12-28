@@ -295,6 +295,27 @@ medusaIntegrationTestRunner({
           expect(culqi.chargePosts()).toBe(1)
         })
 
+        // The charge went through but its answer was lost: the customer goes
+        // back to the contact step, which clears the receipt type.
+        it("recovers a lost charge after the contact is posted again", async () => {
+          const checkout = await bare()
+          await post(checkout.cartId, CONTACT)
+          await post(checkout.cartId, { type: "boleta" })
+          culqi.script("createCharge", "drop")
+          culqi.script("listCharges", "approve", { status: 503 })
+          expect((await pay(checkout)).status).toBe(400)
+          expect(culqi.chargePosts()).toBe(1)
+
+          await post(checkout.cartId, CONTACT)
+          expect((await pay(checkout)).data).toEqual(REQUIRED)
+          await post(checkout.cartId, { type: "boleta" })
+          const placed = await shop.complete(checkout)
+
+          expect(placed.data.type).toBe("order")
+          expect(culqi.chargePosts()).toBe(1)
+          expect(culqi.refunds).toHaveLength(0)
+        })
+
         it("refuses a factura while the flag is off, without a charge", async () => {
           // Only a flag turned off after the step leaves this state behind.
           const checkout = await bare()
