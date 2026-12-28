@@ -157,6 +157,22 @@ describe("Redis down for cart completions (P37)", () => {
     expect(sent()).toEqual([OUTAGE_TEXT])
   })
 
+  // A cart at its limit is refused without a write, so it proves nothing.
+  it("keeps watching after a refused attempt that wrote nothing", async () => {
+    setRedisClient(down)
+    await complete()
+    await minutes(4)
+    setRedisClient({
+      eval: async (script: string) => {
+        if (script.startsWith("-- reserve")) return [0, 10, 10]
+        throw new Error("OOM")
+      },
+    } as unknown as Redis)
+    await capCartCompletion(request() as never, response() as never, jest.fn())
+    await minutes(2)
+    expect(sent()).toEqual([OUTAGE_TEXT])
+  })
+
   it("says nothing about two short failures hours apart", async () => {
     setRedisClient(down)
     await complete()

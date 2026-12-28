@@ -26,7 +26,7 @@
 
 ## Tasks
 
-- [ ] T1 — S1. Recheck of the payment corrections. Route: two read-only verifiers (done, L4 and L5); fixes D1–D5 in their own PR, still open.
+- [x] T1 — S1. Recheck of the payment corrections. Route: two read-only verifiers (L4, L5); fixes D1–D5 inline, verified (L10, L11). Branch `fix/f3c-payments-recheck`.
 - [x] T2 — S9. Catalog read routes. Route: delegated writer (owner preference: use the gentle-ai subagents). Branch `feat/f3c-catalog-read-routes`. Merged: PR #18, b64adba.
 - [ ] T3 — S10. Checkout routes, with `receipt_request` of sunat-billing brought forward.
 - [ ] T4 — S11. Cart availability hooks.
@@ -46,6 +46,7 @@
 - P5 — 200 bracketed ids make a URL of about 10 KB; a proxy with an 8 KB limit would refuse it. Check when the deployment is chosen (F5).
 - P6 — With several sales channels on one key, availability reads the first channel that sells the product. The MVP has one channel and one location (ADR 0007).
 - P7 — `spec-schemas` reads one schema per category, up to 200 at once (T2 review, R3-002). With 9 categories it does not matter; batch it if they grow.
+- P8 — Daily report, low: a later pending refund larger than a rejected one, or one that matches two equal rejections, is taken for the retry, so the rejection shows only after the pending one completes. An orphan or duplicate charge with a partial refund says "devuélvelo" without the remaining amount (the line above shows what was returned). One charge with many rejected amounts can push others out of the 10 listed.
 
 ## Log
 
@@ -69,3 +70,4 @@
   - D4: completions are matched oldest first.
   - One older test expected the pending refund to be left out beside a larger rejected one; it held D2 and now expects both.
   - Checks: unit 474 (report, alerts, api), `payment-report` 7, `throttle-core` 16, lint and typecheck clean. Risk: item 6 before the fix (no test caught it); money report, so an independent verifier runs.
+- L11 (2026-12-27) — T1 fix, independent verifier: D1–D5 PASS; 678,695 random refund sets, no violation, while main violated the same rules tens of thousands of times; mutants of each fix are caught by the tests. One edge of D1 closed test-first: a completion refused by the cap writes nothing, so it no longer ends the outage watch. The rest → P8.
