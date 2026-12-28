@@ -7,7 +7,19 @@
 ## Specs
 
 - S1 — "Verificador independiente sobre las correcciones de pagos que no se verificaron: d223417 (#16) y db31457 (#17)."
-- S2 — "Módulo complaints (Libro de Reclamaciones real según ADR 0006, con 2 años de retención) y alertas con sendAdminAlert."
+- S2 — "Módulo complaints (Libro de Reclamaciones real según ADR 0006, con 2 años de retención) y alertas con sendAdminAlert." MVP column of ADR 0009 (M24–M28, M30–M35); data and checks in `docs/data-model/complaints.md`. Do NOT build: retry job and 8 attempts (M29), storefront throttle (M25), flood alert (M32), n8n (M33), purge, links, status column. Admin screens are S6; their API is here.
+  1. Numbering: `NNNNNNNNN-YYYY`, gapless per Lima year, counter row and sheet in one transaction. A failed filing consumes no number.
+  2. `POST /store/complaints` (publishable key, no session). Strict body, unknown fields refused:
+     `{ "submission_id": uuid, "response_channel": "email"|"carta", "declaration_accepted": true, "consumer": { "first_name", "last_name", "document_type": "dni"|"ce", "document_number", "email", "phone": string|null, "address_line", "distrito_code", "guardian": null | { "full_name", "address": string|null, "phone": string|null, "email": string|null } }, "goods": { "type": "producto"|"servicio", "order_number": string|null, "description": string|null, "claimed_amount": number|null }, "claim": { "kind": "reclamo"|"queja", "detail", "request": string|null } }`. Nullable fields may be omitted. `claimed_amount` is in soles (major units, at most two decimals); the server sets `currency_code` `pen`.
+     201 for a new sheet, 200 for the same `submission_id` and body: `{ "complaint": { "number", "filed_at", "response_due_date", "access_token", "copy": "sent"|"pending" } }`. 409 for the same id with another body, 400 `invalid_data` (also an unknown distrito), 429 `{ "code": "throttled", "type": "too_many_requests", "message" }` above 30 per hour and IP. No error echoes personal data.
+  3. With Redis down, filing is NOT blocked: the book must stay open. It is logged and the owner is alerted once per hour (assumption).
+  4. `GET /store/complaints/:number` with `x-complaint-access-token`, first hour after filing: `{ "complaint": { "number", "filed_at", "response_due_date", "response_channel", "copy_sent_at", "provider": { "trade_name", "legal_name", "ruc", "address" }, "consumer": { …the body's fields, "departamento_name", "provincia_name", "distrito_name" }, "goods": { …, "currency_code" }, "claim" } }`. Wrong number, wrong token or expired: the same 404.
+  5. Copy by email: full sheet, subject "Copia de tu Hoja de Reclamación 000000012-2026". A failed copy never undoes the filing, answers `copy: "pending"`, and alerts the owner at once. Claim before send, so two resends do not send twice.
+  6. Due date: Lima filing date plus 15 weekdays, day 1 is the next day, holidays count as business days (D11). Stored, never moves.
+  7. Admin API: `GET /admin/complaints` (`state`, `overdue`, `year`, `q`, `limit`, `offset`; open sheets by due date), `GET /admin/complaints/:id`, `POST /admin/complaints/:id/answers` `{ "body", "delivered_on"? }`, `POST /admin/complaints/:id/copy`, `POST /admin/complaints/:id/answers/:answer_id/send`. The answer's channel is the consumer's. `carta` needs `delivered_on` (Lima date, not before filing, not in the future); `email` refuses it. A failed answer email keeps the answer and alerts the owner. Subject "Respuesta a tu Hoja de Reclamación 000000012-2026".
+  8. Immutability: the generated create, update, delete, softDelete and restore methods of sheets, answers and counters throw. Only the lifecycle columns change. No deletion anywhere: at least 2 years.
+  9. Alerts with `sendAdminAlert`: one per new sheet; one daily message at 08:00 Lima with the sheets at 5 and 2 business days left, due today and overdue. The 5 and 2 day lines go out only on weekdays, so a weekend does not repeat them; overdue goes out every day. Number, kind and dates only, never personal data.
+  10. Provider identity from `BUSINESS_LEGAL_NAME`, `BUSINESS_RUC`, `BUSINESS_ADDRESS`; trade name "Migeanje Store". Production refuses to boot without them or with an invalid RUC; elsewhere they may be missing and are stored as null.
 - S3 — "Módulo procurement (tipos de proveedor de #28, política de compra por proveedor, costo puesto con foto del tipo de cambio), el chequeo de disponibilidad en src/workflows/hooks/complete-cart-validate.ts, el seam procurementItems de projectOrderStatus y los pasos 25–26 del seed."
 - S4 — "sunat-billing con el adaptador manual (boletas emitidas en SEE-SOL y registradas en el admin)."
 - S5 — "Widget "Tope NRUS" en el admin + alerta al 80% + validación de régimen al arrancar (M40)."
@@ -52,7 +64,10 @@
 - [x] T3 — S10. Checkout routes, branch `feat/f3c-checkout-routes`. Route: two parallel writers with disjoint surfaces: T3a ubigeo, shipping-rates and delivery-estimate (S10.1, 4, 5); T3b sunat-billing `receipt_request`, its routes and the completion hook (S10.2, 3, 6). The parent edits the shared docs. Merged: PR #20, 5650399.
 - [x] T4 — S11. Cart availability hooks. Route: one delegated writer, then an independent verifier. Merged: PR #21, 374a331.
 - [ ] T4b — S12. Email links in development, branch `feat/f3c-dev-email-links`. Route: inline.
-- [ ] T5 — S2. Complaints module and alerts.
+- [ ] T5 — S2. Complaints module and alerts, branch `feat/f3c-complaints`. Delegated writers, at most two at a time (the laptop is short of memory), then an independent verifier:
+  - T5a: module core, numbering, immutability, provider configuration (S2.1, 6, 8, 10). First.
+  - T5b: filing, constancia and copy (S2.2–5).
+  - T5c: admin API, answers and alerts (S2.7, 9).
 - [ ] T6 — S3. Procurement module.
 - [ ] T7 — S4. Manual billing adapter.
 - [ ] T8 — S5. Nuevo RUS cap and boot check.
@@ -108,3 +123,4 @@
 - L18 (2026-12-27) — T4, independent verifier: S11 PASS. No store path skips the checks, no double charge, and a 3DS retry and a lost-answer retry for the last unit both end with one order and one charge. Corrections: the Apple seed test now stocks the variant, because at stock 0 it proved nothing about barrier 1 (L17 was wrong); the ADR says that core refuses an unchanged quantity without stock; P13 widened.
 - L19 (2026-12-28) — Owner merged PR #21. T4b: a `dev-email` provider logs recipient, subject and links when `NODE_ENV` is exactly `development` and Resend is not set; it refuses to exist in production and never logs the text or `data`. RED then GREEN: unit 86. Live check on `medusa_f3c`: the link is printed. `medusa exec` runs without `NODE_ENV`, so it keeps the old provider. Risk: item 2 (credentials in a log), guarded twice.
 - L20 (2026-12-28) — Correction: empty `TELEGRAM_*` variables in the shell do NOT disable Telegram; the values of `.env` still win. No message was sent by F3c: its test processes never use the real API, and its server ran for under a minute, away from 09:00. To run a second server safely: `TELEGRAM_API_URL=http://127.0.0.1:9` (checked: the alert fails locally).
+- L21 (2026-12-28) — T5 started while PR #22 waits for its merge; the branch will be rebased onto the updated main before its PR. Forks closed with the safest reading (S2.3, 9, 10). The ADR 0006 texts about the retry job, n8n and the flood alert are superseded by ADR 0009.
