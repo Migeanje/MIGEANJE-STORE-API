@@ -1,3 +1,4 @@
+import { LIMA_TIME_ZONE, limaDate as limaDateOf } from "../../../lib/lima-date"
 import { UbigeoShippingRuleError } from "./errors"
 
 /*
@@ -7,28 +8,17 @@ import { UbigeoShippingRuleError } from "./errors"
  * deadline counts holidays as business days and never calls this calendar.
  */
 
-export const LIMA_TIME_ZONE = "America/Lima"
-
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 24 * 60 * 60 * 1000
 
-const limaDateFormat = new Intl.DateTimeFormat("en-US", {
-  timeZone: LIMA_TIME_ZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-})
+export { LIMA_TIME_ZONE }
 
 /** The calendar date in Lima of an instant, e.g. "2026-10-03". */
 export function limaDate(instant: Date): string {
   if (Number.isNaN(instant.getTime())) {
     throw new UbigeoShippingRuleError("Expected a valid instant")
   }
-  const parts: Record<string, string> = {}
-  for (const { type, value } of limaDateFormat.formatToParts(instant)) {
-    parts[type] = value
-  }
-  return `${parts.year}-${parts.month}-${parts.day}`
+  return limaDateOf(instant)
 }
 
 /** Midnight UTC of a YYYY-MM-DD date; throws for anything else. */

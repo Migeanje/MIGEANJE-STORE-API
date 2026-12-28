@@ -65,7 +65,7 @@
 - [x] T4 — S11. Cart availability hooks. Route: one delegated writer, then an independent verifier. Merged: PR #21, 374a331.
 - [ ] T4b — S12. Email links in development, branch `feat/f3c-dev-email-links`. Route: inline.
 - [ ] T5 — S2. Complaints module and alerts, branch `feat/f3c-complaints`. Delegated writers, at most two at a time (the laptop is short of memory), then an independent verifier:
-  - T5a: module core, numbering, immutability, provider configuration (S2.1, 6, 8, 10). First.
+  - [x] T5a: module core, numbering, immutability, provider configuration (S2.1, 6, 8, 10). First.
   - T5b: filing, constancia and copy (S2.2–5).
   - T5c: admin API, answers and alerts (S2.7, 9).
 - [ ] T6 — S3. Procurement module.
@@ -124,3 +124,4 @@
 - L19 (2026-12-28) — Owner merged PR #21. T4b: a `dev-email` provider logs recipient, subject and links when `NODE_ENV` is exactly `development` and Resend is not set; it refuses to exist in production and never logs the text or `data`. RED then GREEN: unit 86. Live check on `medusa_f3c`: the link is printed. `medusa exec` runs without `NODE_ENV`, so it keeps the old provider. Risk: item 2 (credentials in a log), guarded twice.
 - L20 (2026-12-28) — Correction: empty `TELEGRAM_*` variables in the shell do NOT disable Telegram; the values of `.env` still win. No message was sent by F3c: its test processes never use the real API, and its server ran for under a minute, away from 09:00. To run a second server safely: `TELEGRAM_API_URL=http://127.0.0.1:9` (checked: the alert fails locally).
 - L21 (2026-12-28) — T5 started while PR #22 waits for its merge; the branch will be rebased onto the updated main before its PR. Forks closed with the safest reading (S2.3, 9, 10). The ADR 0006 texts about the retry job, n8n and the flood alert are superseded by ADR 0009.
+- L22 (2026-12-28) — T5a done and read by the parent: unit 223, module 102, lint and typecheck clean. The unit suites were RED on the missing module; the integration spec was not run before the code (no RED). Decisions: 409 is `MedusaError.Types.CONFLICT`; transactions come from `baseRepository_.transaction`, because Biome cannot parse the parameter decorators of `@InjectTransactionManager`; the 15 generated writes are overridden on the prototype. Risk: items 1, 4 and 5.

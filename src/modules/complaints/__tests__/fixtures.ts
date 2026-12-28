@@ -1,0 +1,28 @@
+import type { ComplaintSheet } from "../domain/sheet"
+
+export const sheet: ComplaintSheet = {
+  kind: "reclamo",
+  response_channel: "email",
+  declaration_accepted: true,
+  consumer_first_name: "Ana",
+  consumer_last_name: "Quispe",
+  consumer_document_type: "dni",
+  consumer_document_number: "12345678",
+  consumer_email: "ana@example.com",
+  consumer_phone: "987654321",
+  consumer_address_line: "Av. Arequipa 100",
+  consumer_distrito_code: "150122",
+  consumer_departamento_name: "Lima",
+  consumer_provincia_name: "Lima",
+  consumer_distrito_name: "Miraflores",
+  guardian_full_name: null,
+  guardian_address: null,
+  guardian_phone: null,
+  guardian_email: null,
+  goods_type: "producto",
+  goods_order_number: "MG-2026-000001",
+  goods_description: "Audífonos",
+  claimed_amount: 129.9,
+  claim_detail: "No encienden",
+  claim_request: "Cambio",
+}

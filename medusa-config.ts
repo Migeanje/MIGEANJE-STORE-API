@@ -1,4 +1,5 @@
 import { defineConfig, loadEnv } from "@medusajs/framework/utils"
+import { complaintsSetup } from "./src/config/complaints"
 import { culqiSetup } from "./src/config/culqi"
 import { notificationSetup } from "./src/config/notification"
 import { redisSetup } from "./src/config/redis"
@@ -10,6 +11,7 @@ loadEnv(process.env.NODE_ENV || "development", process.cwd())
 const redis = redisSetup(process.env)
 const notification = notificationSetup(process.env)
 const culqi = culqiSetup(process.env)
+const complaints = complaintsSetup(process.env)
 // Only the production guard matters here: it refuses to boot without a secret.
 storefrontSetup(process.env)
 
@@ -37,6 +39,7 @@ module.exports = defineConfig({
     { resolve: "./src/modules/specs" },
     { resolve: "./src/modules/editorial" },
     { resolve: "./src/modules/ubigeo-shipping" },
+    { resolve: "./src/modules/complaints", options: complaints },
     {
       resolve: "./src/modules/sunat-billing",
       options: { facturas: REGIME_CONFIG.facturas },
