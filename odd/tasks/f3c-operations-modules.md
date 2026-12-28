@@ -20,7 +20,21 @@
   8. Immutability: the generated create, update, delete, softDelete and restore methods of sheets, answers and counters throw. Only the lifecycle columns change. No deletion anywhere: at least 2 years.
   9. Alerts with `sendAdminAlert`: one per new sheet; one daily message at 08:00 Lima with the sheets at 5 and 2 business days left, due today and overdue. The 5 and 2 day lines go out only on weekdays, so a weekend does not repeat them; overdue goes out every day. Number, kind and dates only, never personal data.
   10. Provider identity from `BUSINESS_LEGAL_NAME`, `BUSINESS_RUC`, `BUSINESS_ADDRESS`; trade name "Migeanje Store". Production refuses to boot without them or with an invalid RUC; elsewhere they may be missing and are stored as null.
-- S3 — "Módulo procurement (tipos de proveedor de #28, política de compra por proveedor, costo puesto con foto del tipo de cambio), el chequeo de disponibilidad en src/workflows/hooks/complete-cart-validate.ts, el seam procurementItems de projectOrderStatus y los pasos 25–26 del seed."
+- S3 — "Módulo procurement (tipos de proveedor de #28, política de compra por proveedor, costo puesto con foto del tipo de cambio), el chequeo de disponibilidad en src/workflows/hooks/complete-cart-validate.ts, el seam procurementItems de projectOrderStatus y los pasos 25–26 del seed." Data, checks and rules in `docs/data-model/procurement.md`; lifecycle in `docs/state-machines/procurement-item.md`; MVP column of ADR 0009 (M36–M39, M41's purchase records). The availability check at completion is done (S11). Two pull requests:
+  - **S3a, selling on order:**
+    1. The module with every model of the data model in one migration, its links, and the regime gate (`marketplaceSuppliers`) as a module option.
+    2. Row 4 of ADR 0007: a variant without stock, with `allow_backorder` and an eligible offer, is `backorder`, at most 2 per line, with the offer's lead time. Eligible: the first active offer by `priority`, then shorter `lead_time_max_days`, then older, from an active supplier that the regime allows. One function serves the route, the cart hooks and item creation.
+    3. `delivery-estimate` adds the lead time of the backorder lines: the largest minimum and the largest maximum.
+    4. `order.placed` creates one `pending` item per order line for `min(line quantity, remaining shortfall)`; shortfall = reserved − stocked − open item quantity at the store location, shared out across the lines of the same variant. A repeated event creates nothing new, and a canceled order gets none. A shortfall without an eligible offer alerts the owner. `order.canceled` cancels the items not received. No per-variant lock (M38).
+    5. `projectOrderStatus` receives the real items in every order view: `en_importacion` until they are received (ADR 0003).
+    6. Seed steps 25 and 26 and the two checks that were skipped.
+  - **S3b, buying:**
+    7. Admin API: suppliers, offers, the purchase queue, purchases, later costs, failed purchase, dispatch, reception, arrival after a cancel, supplier credit.
+       The purchase queue also answers, computed live from reservations, stock and items, every variant whose reserved units nothing covers, with the orders that wait for it, and marks the pending items whose order no longer waits (P24, P25). The owner is alerted of uncovered units once a day while they last. This is the safety net for any order of events that the subscribers miss: REQUIRED before selling on order in production.
+    8. Landed unit cost in soles: price plus its share of freight, duties and importer fee, split by goods cost over `goods_total`, with the purchase's FX snapshot, which is never rewritten.
+    9. Stock: a purchase adds to `incoming_quantity`; a reception moves it to `stocked_quantity`.
+    10. "Avísame": `POST /store/restock-requests` `{ variant_id, email }` for `unavailable` variants only, 10 per hour and IP (M37); the same answer whether the email was there or not; demand per variant in the admin. No email is sent yet.
+  - Not built: the per-variant lock, the restock email, the cap (S5), the screens (S6), and the `procurement-deadlines` job with its overdue email: its columns exist; ask the owner before closing S3b.
 - S4 — "sunat-billing con el adaptador manual (boletas emitidas en SEE-SOL y registradas en el admin)."
 - S5 — "Widget "Tope NRUS" en el admin + alerta al 80% + validación de régimen al arrancar (M40)."
 - S6 — "Extensiones del admin: cola de compras, specs por categoría, review del experto y respuestas a reclamos."
@@ -64,11 +78,13 @@
 - [x] T3 — S10. Checkout routes, branch `feat/f3c-checkout-routes`. Route: two parallel writers with disjoint surfaces: T3a ubigeo, shipping-rates and delivery-estimate (S10.1, 4, 5); T3b sunat-billing `receipt_request`, its routes and the completion hook (S10.2, 3, 6). The parent edits the shared docs. Merged: PR #20, 5650399.
 - [x] T4 — S11. Cart availability hooks. Route: one delegated writer, then an independent verifier. Merged: PR #21, 374a331.
 - [x] T4b — S12. Email links in development. Route: inline. Merged: PR #22, ffa3ea7.
-- [ ] T5 — S2. Complaints module and alerts, branch `feat/f3c-complaints`. Delegated writers, at most two at a time (the laptop is short of memory), then an independent verifier:
+- [x] T5 — S2. Complaints module and alerts. Merged: PR #23, 77237c1. Delegated writers, at most two at a time (the laptop is short of memory), then an independent verifier:
   - [x] T5a: module core, numbering, immutability, provider configuration (S2.1, 6, 8, 10). First.
   - [x] T5b: filing, constancia and copy (S2.2–5).
   - [x] T5c: admin API, answers and alerts (S2.7, 9).
-- [ ] T6 — S3. Procurement module.
+- [ ] T6 — S3. Procurement module, delegated writers, then an independent verifier per pull request:
+  - T6a: S3a, branch `feat/f3c-procurement-sell`. W1: module, offers and item creation. Then W2 (availability, estimate, seed) and W3 (order events and views) in parallel.
+  - T6b: S3b, its own branch after T6a merges.
 - [ ] T7 — S4. Manual billing adapter.
 - [ ] T8 — S5. Nuevo RUS cap and boot check.
 - [ ] T9 — S6. Admin extensions.
@@ -96,6 +112,10 @@
 - P18 — Malformed JSON answers the parser's message, which can quote what the sender typed back to the sender. Same as core's routes.
 - P19 — For the lawyer (F5): whether the copy must carry the official definitions of reclamo and queja and the INDECOPI footnote. The verifier recalled them from memory; not checked against the regulation.
 - P20 — Never run `db:rollback` on a database with sheets: the migration's `down` drops the book.
+- P22 — Procurement, accepted limits of T6a: two orders for one variant handled at the same instant can get the quantity wrong (M38); variants that share an inventory item could each count the same shortfall (the catalog has none); goods already bought for a canceled order are not counted as coming, so a new order may buy again (the owner is alerted); an order without a sales channel gets no items.
+- P23 — The seed finds the demo supplier by name: renaming it makes the next seed create another one. Replace the demo supplier with real ones instead (T6b's admin).
+- P24 — The `pending` item of an order that the owner already served from stock added by hand stays in the purchase list, although it no longer hides later needs. T6b's queue must show it as no longer needed. A variant deleted, or with `manage_inventory` turned off, between the order and the event gets no item and no alert.
+- P25 — Selling on order, open until S3b: an item is created only when its order is placed, so some orders of events leave an order without one and without an alert. Reproduced: place A (2), add 2 units by hand, place C (2), ship A from them; C waits and nothing is in the list. Same class: A takes the stock, B is on order, and B is shipped first from A's units. S3b's live count of uncovered units closes both. Low: a redelivery can say that a line has no supplier when another order took its stock meanwhile.
 - P21 — An answer already emailed cannot be emailed again with the same text; if the consumer says it never arrived, the owner must word it differently, which adds a second answer. A resend that waits more than 30 s answers `pending` and alerts, although the first send may still succeed.
 
 ## Log
@@ -137,3 +157,9 @@
 - L24 (2026-12-28) — Live on port 9001 with an isolated Redis: filed 000000001-2026 (201), the same submission again (200, same number), constancia 200 and 404 with a wrong token. Then Redis was shut down: two more filings answered 201 in 0.6 and 1.1 s with the next numbers. `/admin/complaints` without a session: 401.
 - L25 (2026-12-28) — T5, independent verifier: numbering (200 at once, 1 to 200), due dates (every hour of 2026–2030), immutability, privacy and alerts PASS. Two defects, both from double clicks in the admin: two resends sent two copies, and one answer posted twice was stored and emailed twice, for ever. Fixed test-first (3 tests RED, then GREEN). A first version of the copy fix compared attempt numbers and still failed its test; it now asks whether a send ended after the request arrived. Module 104, `complaints-admin` 12, `complaints-store` 9. The rest → P16–P20.
 - L26 (2026-12-28) — T5 recheck of the two fixes by the same verifier: PASS. Five resends at once and three answers at once end with one email each; later resends are not swallowed; a failed answer posted again is sent. The rest → P21.
+- L27 (2026-12-28) — PR #22 merged (ffa3ea7); the complaints branch was rebased onto main with no content change, and PR #23 opened. T6 mapped (Engram #879) and split in two pull requests; T6a starts locally while #23 waits.
+- L28 (2026-12-28) — T6a W1 done and read by the parent: five models in one migration, three links, offer choice, shortfall sharing, idempotent item creation and cancel. Unit 17, module and links 22, lint and typecheck clean; RED observed for the three suites. The generated writes of suppliers and offers are blocked. PR #23: CI green (11 min 30 s), waiting for the owner's merge.
+- L29 (2026-12-28) — T6a W2 and W3 built in parallel; both writers were cut by a usage limit and resumed where they stopped. The parent read all of it. RED observed for the unit suites and five HTTP suites; `procurement-orders` was written after its code. GREEN: unit 693 and 218, `procurement-orders` 15, `order-views` 10, `order-status` 10, `catalog-routes` 18, `cart-availability` 31, `shipping-routes` 14, `seed-demo` 18, `seed-all` 10, lint and typecheck clean. No seed check is skipped for a missing module any more.
+- L30 (2026-12-28) — T6a, independent verifier: availability, estimate, views and seed PASS; item creation FAIL. D1 (high): the pending item of an order served by hand kept counting, so the next order was never bought, silently. D2 (high): when the first delivery failed half way, the redelivery did not say that a line had no supplier. D3 (low): the item of a removed offer was not counted, so the store bought too much. Fixed test-first (3 HTTP cases RED, plus one guard for goods already bought). The count now reads the reservations of each order line; `openQuantityByOffer` was removed. `procurement-orders` 19 of 19 (run in two parts, because the laptop ran out of memory), unit 53, lint and typecheck clean.
+- L31 (2026-12-28) — T6a recheck by the same verifier: D1 as reported, D2 and D3 PASS; one more order of events still hides a purchase (P25, reproduced). Not patched with another event: the correction round of this slice is spent, and the robust answer is a live count in the purchase queue, now required in S3b item 7. Nothing is sold in production before that.
+- L32 (2026-12-28) — PR #23 merged (77237c1); T6a rebased onto main with no content change.

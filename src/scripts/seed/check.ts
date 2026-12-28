@@ -8,6 +8,8 @@ import { REGIME_CONFIG, type Regime } from "../../config/regime"
 import customerProductFavorite from "../../links/customer-product-favorite"
 import { EDITORIAL_MODULE } from "../../modules/editorial"
 import type EditorialModuleService from "../../modules/editorial/service"
+import { PROCUREMENT_MODULE } from "../../modules/procurement"
+import type ProcurementModuleService from "../../modules/procurement/service"
 import { SPECS_MODULE } from "../../modules/specs"
 import type SpecsModuleService from "../../modules/specs/service"
 import { UBIGEO_SHIPPING_MODULE } from "../../modules/ubigeo-shipping"
@@ -15,7 +17,7 @@ import type UbigeoShippingModuleService from "../../modules/ubigeo-shipping/serv
 import { readVariantAvailability } from "../../workflows/catalog/read-variant-availability"
 import { BRANDS } from "../seed-data/brands"
 import { CATEGORIES } from "../seed-data/categories"
-import { DEMO_ACCOUNT } from "../seed-data/demo"
+import { DEMO_ACCOUNT, DEMO_SUPPLIER } from "../seed-data/demo"
 import { HOLIDAYS } from "../seed-data/holidays"
 import { PRODUCTS } from "../seed-data/products"
 import { REFUND_REASONS } from "../seed-data/refund-reasons"
@@ -498,6 +500,50 @@ async function demoFavoritesCheck(
   return same(name, handles, DEMO_ACCOUNT.favorites)
 }
 
+type OfferedVariantRow = {
+  sku: string
+  supplier_offers?: ({ supplier_id: string } | null)[] | null
+}
+
+const offeredVariants = (container: MedusaContainer, skus: string[]) =>
+  graphRows<OfferedVariantRow>(
+    container,
+    "variant",
+    ["sku", "supplier_offers.supplier_id"],
+    { sku: skus },
+  )
+
+/**
+ * Steps 25 and 26: the demo supplier and one offer of it on each backorder
+ * variant. The offers' terms are the owner's to edit.
+ */
+async function demoOffersCheck(
+  container: MedusaContainer,
+): Promise<CheckResult> {
+  const name = "Demo supplier and 7 offers"
+  const procurement =
+    container.resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
+  const suppliers = await procurement.listSuppliers({
+    name: DEMO_SUPPLIER.name,
+  })
+  const skus = PRODUCTS.flatMap((product) =>
+    product.variants
+      .filter((variant) => variant.availability === "backorder")
+      .map((variant) => variant.sku),
+  )
+  const offered = (await offeredVariants(container, skus)).filter(
+    (variant) =>
+      variant.supplier_offers?.filter(
+        (offer) => offer?.supplier_id === suppliers[0]?.id,
+      ).length === 1,
+  )
+  return same(
+    name,
+    [suppliers.map((supplier) => supplier.type), offered.length],
+    [[DEMO_SUPPLIER.type], skus.length],
+  )
+}
+
 async function demoChecks(container: MedusaContainer) {
   const results: CheckResult[] = []
   const skus = PRODUCTS.flatMap((product) =>
@@ -537,10 +583,7 @@ async function demoChecks(container: MedusaContainer) {
       DEMO_ACCOUNT.addresses.map((a) => a.label).sort(),
     ),
     await demoVerificationCheck(container),
-    skipped(
-      "Demo supplier and 7 offers",
-      "the procurement module does not exist",
-    ),
+    await demoOffersCheck(container),
     await demoFavoritesCheck(container, customers[0]?.id),
   )
   return results
@@ -651,6 +694,12 @@ export async function runAppleCheck(
   const stocked = items.filter((item) =>
     item.location_levels.some((level) => Number(level.stocked_quantity) > 0),
   )
+  const offered = (
+    await offeredVariants(
+      container,
+      variants.map((variant) => variant.sku),
+    )
+  ).filter((variant) => variant.supplier_offers?.some(Boolean))
   results.push(
     stocked.length === 0
       ? pass("No Apple inventory level above 0")
@@ -658,10 +707,12 @@ export async function runAppleCheck(
           "No Apple inventory level above 0",
           `offending variants: ${stocked.map((item) => item.sku).join(", ")}`,
         ),
-    skipped(
-      "No supplier offer on an Apple variant",
-      "the procurement module does not exist",
-    ),
+    offered.length === 0
+      ? pass("No supplier offer on an Apple variant")
+      : fail(
+          "No supplier offer on an Apple variant",
+          `offending variants: ${offered.map((variant) => variant.sku).join(", ")}`,
+        ),
     await appleAvailabilityCheck(
       container,
       variants.map((variant) => variant.id),

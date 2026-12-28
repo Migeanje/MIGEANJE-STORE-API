@@ -1,14 +1,18 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import {
+  createProductsWorkflow,
   createShippingOptionsWorkflow,
   deleteShippingOptionsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { graphRows } from "../../src/lib/graph-rows"
+import { PROCUREMENT_MODULE } from "../../src/modules/procurement"
+import type ProcurementModuleService from "../../src/modules/procurement/service"
 import { UBIGEO_SHIPPING_MODULE } from "../../src/modules/ubigeo-shipping"
 import type UbigeoShippingModuleService from "../../src/modules/ubigeo-shipping/service"
 import { runSeed } from "../../src/scripts/seed/run"
+import { stockVariant } from "../support/checkout"
 
 jest.setTimeout(240 * 1000)
 
@@ -280,6 +284,115 @@ medusaIntegrationTestRunner({
             delivery_to: to,
             transit_days: { min: 3, max: 5 },
             lead_time_days: null,
+          },
+        })),
+      ).toContainEqual(response.data)
+    })
+
+    /** A variant of its own, sold on order when it gets a lead time. */
+    const createVariant = async (
+      title: string,
+      stock: number,
+      leadTime?: [number, number],
+    ) => {
+      const container = getContainer()
+      const [channel] = await graphRows<{ id: string }>(
+        container,
+        "sales_channel",
+        ["id"],
+      )
+      const [location] = await graphRows<{ id: string }>(
+        container,
+        "stock_location",
+        ["id"],
+      )
+      const {
+        result: [product],
+      } = await createProductsWorkflow(container).run({
+        input: {
+          products: [
+            {
+              title,
+              status: "published",
+              options: [{ title: "Size", values: ["One"] }],
+              sales_channels: [{ id: channel.id }],
+              shipping_profile_id:
+                fixture.options.rest_of_peru.shipping_profile_id,
+              variants: [
+                {
+                  title: "One",
+                  options: { Size: "One" },
+                  manage_inventory: true,
+                  allow_backorder: Boolean(leadTime),
+                  prices: [{ currency_code: "pen", amount: 100 }],
+                },
+              ],
+            },
+          ],
+        },
+      })
+      const variantId = product.variants[0].id
+      await stockVariant(container, variantId, location.id, stock)
+      if (!leadTime) return { variantId, offerId: "" }
+
+      const procurement =
+        container.resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
+      const supplier = await procurement.createSupplier({
+        name: title,
+        type: "local_importer",
+      })
+      const offer = await procurement.createOffer({
+        supplier_id: supplier.id,
+        lead_time_min_days: leadTime[0],
+        lead_time_max_days: leadTime[1],
+        priority: 0,
+      })
+      await container.resolve(ContainerRegistrationKeys.LINK).create({
+        [Modules.PRODUCT]: { product_variant_id: variantId },
+        [PROCUREMENT_MODULE]: { supplier_offer_id: offer.id },
+      })
+      return { variantId, offerId: offer.id }
+    }
+
+    it("adds the largest minimum and maximum of the backorder lines", async () => {
+      const lines = [
+        await createVariant("In stock", 5),
+        await createVariant("Short then long", 0, [10, 30]),
+        await createVariant("Long then short", 0, [15, 20]),
+        await createVariant("Withdrawn", 0, [40, 50]),
+      ]
+      const cartId = await createShippedCart("rest_of_peru", "pe-are")
+      for (const { variantId } of lines) {
+        const added = await api.post(
+          `/store/carts/${cartId}/line-items`,
+          { variant_id: variantId, quantity: 1 },
+          config(),
+        )
+        expect(added.status).toBe(200)
+      }
+      // Its line stays in the cart, unavailable, so it adds no lead time.
+      await getContainer()
+        .resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
+        .updateOffer(lines[3].offerId, { active: false })
+      const estimate = () =>
+        ubigeoOf(getContainer()).estimateDelivery({
+          placedAt: new Date(),
+          transit: { min: 3, max: 5 },
+          leadTimeDays: { min: 15, max: 30 },
+        })
+      const before = await estimate()
+
+      const response = await get(`carts/${cartId}/delivery-estimate`)
+
+      expect(response.status).toBe(200)
+      // Either side of a Lima midnight.
+      expect(
+        [before, await estimate()].map(({ from, to }) => ({
+          delivery_estimate: {
+            delivery_from: from,
+            delivery_to: to,
+            transit_days: { min: 3, max: 5 },
+            lead_time_days: { min: 15, max: 30 },
           },
         })),
       ).toContainEqual(response.data)

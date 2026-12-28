@@ -8,9 +8,13 @@ import {
   updateInventoryLevelsWorkflow,
   updateLineItemInCartWorkflow,
   updateProductsWorkflow,
+  updateProductVariantsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { quitRedisClient } from "../../src/lib/redis-client"
+import { PROCUREMENT_MODULE } from "../../src/modules/procurement"
+import type { SupplierType } from "../../src/modules/procurement/domain/supplier"
+import type ProcurementModuleService from "../../src/modules/procurement/service"
 import { SUNAT_BILLING_MODULE } from "../../src/modules/sunat-billing"
 import type SunatBillingModuleService from "../../src/modules/sunat-billing/service"
 import {
@@ -89,7 +93,15 @@ medusaIntegrationTestRunner({
       /** A published product of its own, with one managed, stocked variant. */
       const variant = async (
         stock: number,
-        { collectionId, channelId }: Record<string, string | undefined> = {},
+        {
+          collectionId,
+          channelId,
+          allowBackorder,
+        }: {
+          collectionId?: string
+          channelId?: string
+          allowBackorder?: boolean
+        } = {},
       ): Promise<Variant> => {
         const title = `Variant ${++sequence}`
         const {
@@ -109,6 +121,7 @@ medusaIntegrationTestRunner({
                     title: "One",
                     options: { Size: "One" },
                     manage_inventory: true,
+                    allow_backorder: allowBackorder,
                     prices: [
                       {
                         currency_code: "pen",
@@ -201,6 +214,123 @@ medusaIntegrationTestRunner({
           .graph({ entity: "cart", fields: ["id"] })
         return data.length
       }
+
+      const procurement = () =>
+        getContainer().resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
+
+      /** A variant without stock that sells on order, with one linked offer. */
+      const onOrder = async (type: SupplierType = "local_importer") => {
+        const item = await variant(0, { allowBackorder: true })
+        const supplier = await procurement().createSupplier({
+          name: `Supplier ${++sequence}`,
+          type,
+        })
+        const offer = await procurement().createOffer({
+          supplier_id: supplier.id,
+          lead_time_min_days: 15,
+          lead_time_max_days: 20,
+          priority: 0,
+        })
+        await getContainer()
+          .resolve(ContainerRegistrationKeys.LINK)
+          .create({
+            [Modules.PRODUCT]: { product_variant_id: item.id },
+            [PROCUREMENT_MODULE]: { supplier_offer_id: offer.id },
+          })
+        return { ...item, offerId: offer.id, supplierId: supplier.id }
+      }
+
+      const forbidBackorder = (item: Variant) =>
+        updateProductVariantsWorkflow(getContainer()).run({
+          input: {
+            selector: { id: item.id },
+            update: { allow_backorder: false },
+          },
+        })
+
+      describe("sold on order (S3a, ADR 0007 row 4)", () => {
+        it("adds up to 2 and refuses the third", async () => {
+          const item = await onOrder()
+          const cartId = await newCart()
+
+          expect(await add(await newCart(), item, 3)).toMatchObject(OVER_LIMIT)
+          expect((await add(cartId, item, 1)).status).toBe(200)
+          expect((await add(cartId, item, 1)).status).toBe(200)
+          expect(await add(cartId, item, 1)).toMatchObject(OVER_LIMIT)
+          expect(await quantitiesOf(cartId)).toEqual([2])
+        })
+
+        it("is unavailable when the offer or its supplier is deactivated", async () => {
+          const offerOff = await onOrder()
+          const supplierOff = await onOrder()
+          const cartId = await newCart()
+          await shop.ok(add(cartId, offerOff, 1))
+          await shop.ok(add(cartId, supplierOff, 1))
+
+          await procurement().updateOffer(offerOff.offerId, { active: false })
+          await procurement().updateSupplier(supplierOff.supplierId, {
+            active: false,
+          })
+
+          for (const item of [offerOff, supplierOff]) {
+            expect(await add(cartId, item, 1)).toMatchObject(UNAVAILABLE)
+          }
+          expect(await quantitiesOf(cartId)).toEqual([1, 1])
+        })
+
+        it("does not sell a marketplace offer under this regime", async () => {
+          const item = await onOrder("international_marketplace")
+
+          expect(await add(await newCart(), item, 1)).toMatchObject(UNAVAILABLE)
+        })
+
+        it("stops at once when allow_backorder is turned off", async () => {
+          const item = await onOrder()
+          const checkout = await checkoutDriver(api, () => ({
+            ...store,
+            variantId: item.id,
+          })).start()
+          const [line] = await linesOf(checkout.cartId)
+
+          await forbidBackorder(item)
+
+          expect(await add(checkout.cartId, item, 1)).toMatchObject(UNAVAILABLE)
+          expect(await update(checkout.cartId, line.id, 2)).toMatchObject(
+            UNAVAILABLE,
+          )
+          await shop.sendClientData(checkout, { token_id: culqi.newToken() })
+          expect(await shop.complete(checkout)).toMatchObject(UNAVAILABLE)
+          expect(culqi.chargePosts()).toBe(0)
+        })
+
+        it("sells as in stock, up to the stock, once stock appears", async () => {
+          const item = await onOrder()
+          await setStock(item, 3)
+          const cartId = await newCart()
+
+          expect(await add(cartId, item, 4)).toMatchObject(OVER_LIMIT)
+          expect((await add(cartId, item, 3)).status).toBe(200)
+        })
+
+        it("completes an order on order with one charge", async () => {
+          const item = await onOrder()
+          const checkout = await checkoutDriver(api, () => ({
+            ...store,
+            variantId: item.id,
+          })).start()
+          await shop.sendClientData(checkout, { token_id: culqi.newToken() })
+
+          const completed = await shop.complete(checkout)
+
+          expect(completed.data.type).toBe("order")
+          expect(completed.data.order.items).toMatchObject([
+            { variant_id: item.id, quantity: 1 },
+          ])
+          expect(culqi.chargePosts()).toBe(1)
+          expect(culqi.charges).toHaveLength(1)
+          expect(culqi.refunds).toHaveLength(0)
+        })
+      })
 
       describe("add", () => {
         it("refuses more than 5 units in one request and adds nothing", async () => {

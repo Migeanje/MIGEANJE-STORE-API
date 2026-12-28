@@ -44,5 +44,9 @@ module.exports = defineConfig({
       resolve: "./src/modules/sunat-billing",
       options: { facturas: REGIME_CONFIG.facturas },
     },
+    {
+      resolve: "./src/modules/procurement",
+      options: { marketplaceSuppliers: REGIME_CONFIG.marketplaceSuppliers },
+    },
   ],
 })

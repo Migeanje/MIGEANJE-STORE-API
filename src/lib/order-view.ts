@@ -7,6 +7,7 @@ import { formatOrderNumber } from "./order-number"
 import {
   type OrderProjection,
   type OrderStatusInput,
+  type ProcurementItemStatus,
   projectOrderStatus,
   type RefundStatus,
 } from "./order-status"
@@ -27,6 +28,8 @@ import {
  * collections (`status`, `amount`, `captured_amount`, `refunded_amount`), the
  * fulfillments (`packed_at`, `shipped_at`, `delivered_at`, `canceled_at`) and
  * the items' fulfilled quantities (`items.detail.*`, `items.raw_quantity`).
+ * The projection also reads the status and reception of the order's procurement
+ * items (module link); nothing else of them, and none of it reaches the view.
  */
 export const ORDER_VIEW_FIELDS = [
   "id",
@@ -63,6 +66,8 @@ export const ORDER_VIEW_FIELDS = [
   "fulfillments.shipped_at",
   "fulfillments.delivered_at",
   "fulfillments.canceled_at",
+  "procurement_items.status",
+  "procurement_items.received_at",
 ]
 
 type DateLike = string | Date
@@ -113,6 +118,12 @@ export type OrderViewRecord = {
     delivered_at?: DateLike | null
     canceled_at?: DateLike | null
   }>
+  procurement_items?:
+    | ({
+        status: ProcurementItemStatus
+        received_at: DateLike | null
+      } | null)[]
+    | null
 }
 
 export type OrderView = OrderProjection & {
@@ -141,7 +152,7 @@ export type OrderView = OrderProjection & {
 
 /**
  * Builds the order view: the core-flows payment and fulfillment statuses feed
- * the ADR 0003 projection. Procurement is an empty seam until F3c.
+ * the ADR 0003 projection, with the order's procurement items.
  *
  * Returns `null` for a draft order (ADR 0003, decision 8), so the caller
  * answers it as "not found".
@@ -179,7 +190,9 @@ export const buildOrderView = (order: OrderViewRecord): OrderView | null => {
         })),
       ),
     ),
-    procurementItems: [],
+    procurementItems: (order.procurement_items ?? []).flatMap((item) =>
+      item ? [{ status: item.status, received_at: item.received_at }] : [],
+    ),
   }
 
   const projection = projectOrderStatus(input)

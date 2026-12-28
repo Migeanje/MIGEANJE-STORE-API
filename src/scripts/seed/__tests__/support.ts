@@ -1,6 +1,7 @@
 import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { EDITORIAL_MODULE } from "../../../modules/editorial"
+import { PROCUREMENT_MODULE } from "../../../modules/procurement"
 import { SPECS_MODULE } from "../../../modules/specs"
 import { UBIGEO_SHIPPING_MODULE } from "../../../modules/ubigeo-shipping"
 
@@ -86,6 +87,14 @@ export async function snapshot(container: MedusaContainer) {
     "listRubricScores",
   ]) {
     result[list] = (await editorial[list]({}, { take: null })).map(stamp).sort()
+  }
+  const procurement = container.resolve(
+    PROCUREMENT_MODULE,
+  ) as unknown as Record<string, (...args: unknown[]) => Promise<Row[]>>
+  for (const list of ["listSuppliers", "listSupplierOffers"]) {
+    result[list] = (await procurement[list]({}, { take: null }))
+      .map(stamp)
+      .sort()
   }
   return result
 }

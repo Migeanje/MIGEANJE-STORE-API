@@ -32,3 +32,15 @@ export const DEMO_ACCOUNT: SeedDemoAccount = {
   ],
   favorites: ["anker-prime-charger-100w-3-puertos", "soundcore-liberty-5"],
 }
+
+/** Steps 25 and 26: the demo supplier and the terms of its offers. */
+export const DEMO_SUPPLIER = {
+  name: "Importador local (demo)",
+  type: "local_importer",
+} as const
+
+export const DEMO_OFFER = {
+  lead_time_min_days: 15,
+  lead_time_max_days: 20,
+  priority: 0,
+} as const

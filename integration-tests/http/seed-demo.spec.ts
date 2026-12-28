@@ -2,6 +2,8 @@ import type { MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import customerProductFavorite from "../../src/links/customer-product-favorite"
+import { PROCUREMENT_MODULE } from "../../src/modules/procurement"
+import type ProcurementModuleService from "../../src/modules/procurement/service"
 import { snapshot } from "../../src/scripts/seed/__tests__/support"
 import { seedCatalog } from "../../src/scripts/seed/catalog"
 import { runCounts } from "../../src/scripts/seed/check"
@@ -71,6 +73,31 @@ const seedBase = async (container: MedusaContainer) => {
   await seedSetup(container, { regime: "nrus" })
   await seedCatalog(container)
 }
+
+const BACKORDER = PRODUCTS.flatMap((product) =>
+  product.variants.filter((v) => v.availability === "backorder"),
+).map((variant) => variant.sku)
+
+const procurementOf = (container: MedusaContainer) =>
+  container.resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
+
+/** The linked offers, as `sku` and offer. */
+const linkedOffers = async (container: MedusaContainer) => {
+  const variants = await graphRows<{
+    sku: string
+    supplier_offers?: ({ id: string; supplier_id: string } | null)[]
+  }>(container, "variant", ["sku", "supplier_offers.*"])
+  return variants.flatMap(({ sku, supplier_offers }) =>
+    (supplier_offers ?? []).flatMap((offer) =>
+      offer ? [{ sku, ...offer }] : [],
+    ),
+  )
+}
+
+const offersCheck = async (container: MedusaContainer) =>
+  (await runCounts(container, ["demo"])).find(
+    (result) => result.name === "Demo supplier and 7 offers",
+  )?.status
 
 medusaIntegrationTestRunner({
   testSuite: ({ api, getContainer }) => {
@@ -389,13 +416,81 @@ medusaIntegrationTestRunner({
         expect(await status()).toBe("fail")
       })
 
-      it("reports what it cannot build: only the supplier and the offers", async () => {
+      it("creates the demo supplier and one linked offer per backorder variant", async () => {
         const container = getContainer()
         await seedBase(container)
 
         const result = await seedDemo(container, development)
 
-        expect(result.blocked).toEqual([expect.stringContaining("procurement")])
+        expect(result.created).toMatchObject({ suppliers: 1, offers: 7 })
+        const suppliers = await procurementOf(container).listSuppliers()
+        expect(suppliers).toMatchObject([
+          {
+            name: "Importador local (demo)",
+            type: "local_importer",
+            ruc: null,
+            active: true,
+          },
+        ])
+        const linked = await linkedOffers(container)
+        expect(linked.map((offer) => offer.sku).sort()).toEqual(
+          [...BACKORDER].sort(),
+        )
+        expect(BACKORDER).toHaveLength(7)
+        for (const offer of linked) {
+          expect(offer).toMatchObject({
+            supplier_id: suppliers[0].id,
+            lead_time_min_days: 15,
+            lead_time_max_days: 20,
+            priority: 0,
+            active: true,
+            unit_cost: null,
+            currency_code: null,
+          })
+        }
+        expect(
+          await procurementOf(container).listSupplierOffers({}),
+        ).toHaveLength(7)
+      })
+
+      it("changes nothing on a second run after the owner edits the supplier and an offer", async () => {
+        const container = getContainer()
+        await seedBase(container)
+        await seedDemo(container, development)
+        const procurement = procurementOf(container)
+        const [supplier] = await procurement.listSuppliers()
+        const [offer] = await procurement.listSupplierOffers({})
+        await procurement.updateOffer(offer.id, {
+          lead_time_max_days: 30,
+          priority: 2,
+          active: false,
+        })
+        await procurement.updateSupplier(supplier.id, {
+          active: false,
+          policy_notes: "Paused",
+        })
+        const before = await snapshot(container)
+        const links = await linkedOffers(container)
+
+        const second = await seedDemo(container, development)
+
+        expect(second.created).toMatchObject({ suppliers: 0, offers: 0 })
+        expect(await snapshot(container)).toEqual(before)
+        expect(await linkedOffers(container)).toEqual(links)
+        expect(await offersCheck(container)).toBe("pass")
+      })
+
+      it("fails the supplier and offers check until every offer is linked", async () => {
+        const container = getContainer()
+        await seedBase(container)
+
+        expect(await offersCheck(container)).toBe("fail")
+        await seedDemo(container, development)
+        expect(await offersCheck(container)).toBe("pass")
+
+        const [offer] = await linkedOffers(container)
+        await procurementOf(container).softDeleteSupplierOffers([offer.id])
+        expect(await offersCheck(container)).toBe("fail")
       })
 
       it("creates and changes nothing on a second run", async () => {
@@ -411,6 +506,8 @@ medusaIntegrationTestRunner({
           customers: 0,
           addresses: 0,
           favorites: 0,
+          suppliers: 0,
+          offers: 0,
         })
         expect(await snapshot(container)).toEqual(before)
       })
