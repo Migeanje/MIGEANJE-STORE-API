@@ -13,9 +13,11 @@ import {
   updateInventoryLevelsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import customerProductFavorite from "../../links/customer-product-favorite"
+import { PROCUREMENT_MODULE } from "../../modules/procurement"
+import type ProcurementModuleService from "../../modules/procurement/service"
 import { UBIGEO_SHIPPING_MODULE } from "../../modules/ubigeo-shipping"
 import type UbigeoShippingModuleService from "../../modules/ubigeo-shipping/service"
-import { DEMO_ACCOUNT } from "../seed-data/demo"
+import { DEMO_ACCOUNT, DEMO_OFFER, DEMO_SUPPLIER } from "../seed-data/demo"
 import { PRODUCTS } from "../seed-data/products"
 import { assertDemoAllowed, demoPassword } from "./layers"
 import { graphRows } from "./query"
@@ -37,9 +39,9 @@ export type DemoResult = {
     customers: number
     addresses: number
     favorites: number
+    suppliers: number
+    offers: number
   }
-  /** Plan steps this build cannot run yet, and why. */
-  blocked: string[]
 }
 
 type InventoryRow = {
@@ -101,6 +103,65 @@ async function seedStock(container: MedusaContainer): Promise<number> {
     await updateInventoryLevelsWorkflow(container).run({ input: { updates } })
   }
   return updates.length
+}
+
+/** Step 25: the demo supplier, found by name. */
+async function ensureSupplier(
+  container: MedusaContainer,
+): Promise<{ id: string; active: boolean; created: boolean }> {
+  const procurement =
+    container.resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
+  const [existing] = await procurement.listSuppliers({
+    name: DEMO_SUPPLIER.name,
+  })
+  if (existing) {
+    return { id: existing.id, active: existing.active, created: false }
+  }
+  const supplier = await procurement.createSupplier(DEMO_SUPPLIER)
+  return { id: supplier.id, active: supplier.active, created: true }
+}
+
+/**
+ * Step 26: one offer of the demo supplier per backorder variant, keyed by
+ * variant and supplier, so the owner's edits stay. A supplier the owner
+ * deactivated gets no new offers.
+ */
+async function ensureOffers(
+  container: MedusaContainer,
+  supplier: { id: string; active: boolean },
+): Promise<number> {
+  if (!supplier.active) return 0
+  const skus = PRODUCTS.flatMap((product) =>
+    product.variants
+      .filter((variant) => variant.availability === "backorder")
+      .map((variant) => variant.sku),
+  )
+  const variants = await graphRows<{
+    id: string
+    supplier_offers?: ({ supplier_id: string } | null)[] | null
+  }>(container, "variant", ["id", "supplier_offers.supplier_id"], {
+    sku: skus,
+  })
+  const missing = variants.filter(
+    (variant) =>
+      !variant.supplier_offers?.some(
+        (offer) => offer?.supplier_id === supplier.id,
+      ),
+  )
+  const procurement =
+    container.resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
+  const link = container.resolve(ContainerRegistrationKeys.LINK)
+  for (const variant of missing) {
+    const offer = await procurement.createOffer({
+      supplier_id: supplier.id,
+      ...DEMO_OFFER,
+    })
+    await link.create({
+      [Modules.PRODUCT]: { product_variant_id: variant.id },
+      [PROCUREMENT_MODULE]: { supplier_offer_id: offer.id },
+    })
+  }
+  return missing.length
 }
 
 /** The auth identity of the demo account: registered once, found by email later. */
@@ -368,13 +429,9 @@ export function favoritedAtFor(
 }
 
 /**
- * Demo layer (docs/seed-plan.md, steps 24 and 27–29), with the demo email
- * verified. It refuses to run when
- * `NODE_ENV` is `production` and without the demo password variable, before
- * it writes anything.
- *
- * Not built yet, and reported in `blocked`: steps 25–26 (demo supplier and
- * the 7 offers), because the procurement module does not exist.
+ * Demo layer (docs/seed-plan.md, steps 24–29), with the demo email verified.
+ * It refuses to run when `NODE_ENV` is `production` and without the demo
+ * password variable, before it writes anything.
  */
 export async function seedDemo(
   container: MedusaContainer,
@@ -384,16 +441,12 @@ export async function seedDemo(
   const password = demoPassword(options.env ?? process.env)
 
   const stockLevels = await seedStock(container)
+  const supplier = await ensureSupplier(container)
+  const offers = await ensureOffers(container, supplier)
   const customer = await ensureCustomer(container, password)
   await ensureEmailVerified(container)
   const addresses = await ensureAddresses(container, customer.id)
   const favorites = await ensureFavorites(container, customer.id)
-
-  const logger = container.resolve(ContainerRegistrationKeys.LOGGER)
-  const blocked = [
-    "supplier and offers (steps 25-26): the procurement module does not exist",
-  ]
-  logger.warn(`Seed demo layer skipped: ${blocked.join("; ")}.`)
 
   return {
     created: {
@@ -401,7 +454,8 @@ export async function seedDemo(
       customers: customer.created ? 1 : 0,
       addresses,
       favorites,
+      suppliers: supplier.created ? 1 : 0,
+      offers,
     },
-    blocked,
   }
 }

@@ -9,6 +9,7 @@ import {
   type VariantAvailability,
   variantAvailability,
 } from "../../lib/variant-availability"
+import { readEligibleOffers } from "./read-eligible-offers"
 
 /** The Apple line is the brand collection with this handle (ADR 0007). */
 export const APPLE_COLLECTION_HANDLE = "apple"
@@ -48,6 +49,17 @@ export const readVariantAvailability = async (
     { variant_ids: variantIds, sales_channel_id: salesChannelId },
   )
   const byId = new Map(rows.map((row) => [row.id, row]))
+  // Medusa's own computation can be negative (backorders) or null (no
+  // inventory item).
+  const availableOf = (id: string) =>
+    Math.max(0, Math.floor(Number(stock[id]?.availability ?? 0)))
+  // Only a sold-out variant that takes backorders reads its offers.
+  const offers = await readEligibleOffers(
+    container,
+    rows
+      .filter((row) => row.allow_backorder && availableOf(row.id) === 0)
+      .map((row) => row.id),
+  )
   const unmanaged: string[] = []
   const results = variantIds.flatMap((id) => {
     const row = byId.get(id)
@@ -55,11 +67,6 @@ export const readVariantAvailability = async (
     const isAppleLine =
       row.product?.collection?.handle === APPLE_COLLECTION_HANDLE
     if (!row.manage_inventory) unmanaged.push(id)
-    // Null means no inventory item; backorders can leave it negative.
-    const available = Math.max(
-      0,
-      Math.floor(Number(stock[id]?.availability ?? 0)),
-    )
     return [
       {
         variant_id: id,
@@ -68,9 +75,8 @@ export const readVariantAvailability = async (
           apple_line_purchasable: REGIME_CONFIG.appleLinePurchasable,
           manage_inventory: row.manage_inventory,
           allow_backorder: row.allow_backorder,
-          available,
-          // No offers until the procurement module exists (later slice).
-          offer: null,
+          available: availableOf(id),
+          offer: offers.get(id) ?? null,
         }),
       },
     ]

@@ -15,6 +15,8 @@ import {
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import { EDITORIAL_MODULE } from "../../src/modules/editorial"
 import type EditorialModuleService from "../../src/modules/editorial/service"
+import { PROCUREMENT_MODULE } from "../../src/modules/procurement"
+import type ProcurementModuleService from "../../src/modules/procurement/service"
 import { SPECS_MODULE } from "../../src/modules/specs"
 import type SpecsModuleService from "../../src/modules/specs/service"
 
@@ -467,6 +469,47 @@ medusaIntegrationTestRunner({
           unavailable(v.backorder),
           unavailable(v.unmanaged),
           inStock(v.stocked, 5),
+        ],
+      })
+    })
+
+    it("answers backorder with the lead time of the eligible offer", async () => {
+      const container = getContainer()
+      const procurement =
+        container.resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
+      const supplier = await procurement.createSupplier({
+        name: "Importer",
+        type: "local_importer",
+      })
+      // The lower priority wins over the shorter lead time.
+      const offers = [
+        { priority: 1, lead_time_min_days: 2, lead_time_max_days: 3 },
+        { priority: 0, lead_time_min_days: 15, lead_time_max_days: 20 },
+      ]
+      for (const terms of offers) {
+        const offer = await procurement.createOffer({
+          supplier_id: supplier.id,
+          ...terms,
+        })
+        await container.resolve(ContainerRegistrationKeys.LINK).create({
+          [Modules.PRODUCT]: { product_variant_id: fixture.variants.backorder },
+          [PROCUREMENT_MODULE]: { supplier_offer_id: offer.id },
+        })
+      }
+
+      const response = await get(
+        "variant-availability",
+        many("variant_id", [fixture.variants.backorder]),
+      )
+
+      expect(response.data).toEqual({
+        variant_availability: [
+          {
+            variant_id: fixture.variants.backorder,
+            status: "backorder",
+            lead_time_days: { min: 15, max: 20 },
+            max_quantity: 2,
+          },
         ],
       })
     })

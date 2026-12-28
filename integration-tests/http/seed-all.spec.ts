@@ -5,6 +5,8 @@ import {
   updateRegionsWorkflow,
 } from "@medusajs/medusa/core-flows"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
+import { PROCUREMENT_MODULE } from "../../src/modules/procurement"
+import type ProcurementModuleService from "../../src/modules/procurement/service"
 import { snapshot } from "../../src/scripts/seed/__tests__/support"
 import {
   failures,
@@ -66,18 +68,17 @@ medusaIntegrationTestRunner({
         ]
 
         expect(failures(results)).toEqual([])
-        // Only what depends on modules that do not exist yet is skipped.
-        expect(
-          results
-            .filter((result) => result.status === "skipped")
-            .map((result) => result.name)
-            .sort(),
-        ).toEqual(
-          [
-            "Demo supplier and 7 offers",
-            "No supplier offer on an Apple variant",
-          ].sort(),
+        expect(results.filter((result) => result.status === "skipped")).toEqual(
+          [],
         )
+        for (const name of [
+          "Demo supplier and 7 offers",
+          "No supplier offer on an Apple variant",
+        ]) {
+          expect(results).toContainEqual(
+            expect.objectContaining({ name, status: "pass" }),
+          )
+        }
       })
 
       it("gives the Perú region pp_culqi_culqi", async () => {
@@ -185,6 +186,43 @@ medusaIntegrationTestRunner({
         expect(
           await container.resolve(Modules.CUSTOMER).listCustomers({}),
         ).toEqual([])
+      })
+
+      it("fails the Apple line check on a supplier offer of an Apple variant", async () => {
+        const container = getContainer()
+        await runSeed(container, ["reference", "setup", "catalog"], development)
+        const [variant] = await graphRows<{ id: string }>(
+          container,
+          "product_variant",
+          ["id"],
+          { sku: "APL-MFHP4" },
+        )
+        const procurement =
+          container.resolve<ProcurementModuleService>(PROCUREMENT_MODULE)
+        const supplier = await procurement.createSupplier({
+          name: "Importer",
+          type: "local_importer",
+        })
+        // Even an inactive offer: the line has none at all.
+        const offer = await procurement.createOffer({
+          supplier_id: supplier.id,
+          lead_time_min_days: 15,
+          lead_time_max_days: 20,
+          priority: 0,
+          active: false,
+        })
+        await container.resolve(ContainerRegistrationKeys.LINK).create({
+          [Modules.PRODUCT]: { product_variant_id: variant.id },
+          [PROCUREMENT_MODULE]: { supplier_offer_id: offer.id },
+        })
+
+        expect(failures(await runAppleCheck(container))).toEqual([
+          {
+            name: "No supplier offer on an Apple variant",
+            status: "fail",
+            detail: "offending variants: APL-MFHP4",
+          },
+        ])
       })
 
       it("fails the run on an Apple variant that could be bought, lists it, and never repairs it", async () => {
