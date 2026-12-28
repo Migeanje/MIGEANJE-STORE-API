@@ -155,7 +155,7 @@ F1 product fields (proposed, as in the [seed plan](seed-plan.md)):
 | `ComplaintRepository.file(complaint)` | `POST /store/complaints` | custom | public, throttled | Body carries `submission_id` from a hidden field (F4). 201 new; 200 same submission; 409 same id, other body; 400 `invalid_data`; 429. Answers `number`, `filed_at`, `response_due_date`, `access_token`, `copy` (`sent` or `pending`) |
 | `ComplaintRepository.markCopySent(number, sentAt)` | None | none | — | The backend sends the copy and sets `copy_sent_at` (ADR 0006, decision 4) |
 | `ComplaintRepository.findByNumber(number)` | `GET /store/complaints/:number` with `x-complaint-access-token` | custom | guest (token from `mg_complaint`) | First hour after `filed_at` only. Wrong number, wrong token or expired: 404. The port gains the token argument (F4) |
-| `ComplaintNotifier.sendCopy(sheet)` | None | none | — | `sendComplaintCopyWorkflow` and the job `retry-complaint-copies` |
+| `ComplaintNotifier.sendCopy(sheet)` | None | none | — | `sendComplaintCopyWorkflow` |
 
 The complaints form reuses `UbigeoDirectory.tree()` (`GET /store/ubigeo`).
 
@@ -188,7 +188,7 @@ They keep their mock adapters. Their Medusa adapters do not exist; F4 removes th
 | `OrderRepository.save` | `completeCartWorkflow`, through `POST /store/carts/:id/complete` | [ADR 0005](adr/0005-culqi-payments.md), decision 4 |
 | `PaymentGateway.charge` with `PaymentCard` | A Culqi token in a `pp_culqi_culqi` session, charged by the provider | ADR 0005, decisions 1 and 15 |
 | `ReconciliationLog.record` | The job `culqi-reconcile-charges` and `culqi_reconciliation` | ADR 0005, decision 15 |
-| `ComplaintRepository.markCopySent`, `ComplaintNotifier.sendCopy` | `sendComplaintCopyWorkflow` and `retry-complaint-copies` | [ADR 0006](adr/0006-complaints-book.md), decision 4 |
+| `ComplaintRepository.markCopySent`, `ComplaintNotifier.sendCopy` | `sendComplaintCopyWorkflow` | [ADR 0006](adr/0006-complaints-book.md), decision 4 |
 | `CustomerAccountRepository.findCredentials` | Medusa login | [ADR 0004](adr/0004-customer-auth.md), decision 1 |
 | `PasswordHasher.hash`, `PasswordHasher.verify` | Medusa `emailpass` with scrypt | ADR 0004, decision 1 |
 | `SessionStore.create`, `find`, `revoke` | Medusa cookie session in Redis | ADR 0004, decisions 2–4 |
@@ -233,10 +233,10 @@ Paths marked "this map" are named here for the first time (proposed). The others
 | GET | `/store/customers/me/orders` | Order-tracking application code | session | Account orders, guest orders by verified email included | [ADR 0004](adr/0004-customer-auth.md), decision 6; path from this map |
 | GET, POST | `/store/customers/me/favorites` | `listFavorites`, `addFavoriteWorkflow` | session | List newest first; add `{ product_id }` | [customer favorites](data-model/customer-favorites.md) |
 | DELETE | `/store/customers/me/favorites/:product_id` | `removeFavoriteWorkflow` | session | Remove one | customer favorites |
-| POST | `/store/complaints` | complaints (`fileComplaintWorkflow`, `sendComplaintCopyWorkflow`) | public, throttled | File a Hoja de Reclamación | [ADR 0006](adr/0006-complaints-book.md), decision 3 |
-| GET | `/store/complaints/:number` | complaints | guest (`x-complaint-access-token`), first hour | Constancia | ADR 0006, decision 3 |
+| POST | `/store/complaints` | complaints (`fileComplaintWorkflow`, `sendComplaintCopyWorkflow`) | public, throttled | File a Hoja de Reclamación. Body: `submission_id`, `response_channel`, `declaration_accepted: true`, `consumer { first_name, last_name, document_type, document_number, email, phone, address_line, distrito_code, guardian: null \| { full_name, address, phone, email } }`, `goods { type, order_number, description, claimed_amount }` (soles, major units), `claim { kind, detail, request }`. Answers `{ complaint: { number, filed_at, response_due_date, access_token, copy: "sent" \| "pending" } }` | [ADR 0006](adr/0006-complaints-book.md), decision 3 |
+| GET | `/store/complaints/:number` | complaints | guest (`x-complaint-access-token`), first hour | Constancia: `{ complaint: { number, filed_at, response_due_date, response_channel, copy_sent_at, provider, consumer, goods, claim } }`. `consumer` adds the distrito, provincia and departamento names; `goods` adds `currency_code` | ADR 0006, decision 3 |
 
-Throttles (proposed where the source sets no number): tracking keeps F1's 10 failures per 15 minutes in the storefront and enforces it in the backend route too, counted in Redis per client IP and per email, with the client IP trusted only from the storefront server. With Redis down, the route fails closed and answers 429 (ADR 0002, decision 5). Complaints: 5 filings per hour per client key in the storefront, 30 per hour per source IP in Medusa (ADR 0006). "Avísame": the complaints numbers (this map). See open item C5.
+Throttles (proposed where the source sets no number): tracking keeps F1's 10 failures per 15 minutes in the storefront and enforces it in the backend route too, counted in Redis per client IP and per email, with the client IP trusted only from the storefront server. With Redis down, the route fails closed and answers 429 (ADR 0002, decision 5). Complaints: 30 filings per hour per source IP in Medusa; the storefront layer waits (ADR 0009, M25). With Redis down, filing stays open (ADR 0006). "Avísame": the complaints numbers (this map). See open item C5.
 
 ### Admin
 
@@ -244,11 +244,11 @@ Every `/admin` route requires an authenticated admin user ([Protected routes][pr
 
 | Method | Path | Owner | Purpose | Source |
 |---|---|---|---|---|
-| GET | `/admin/complaints` | complaints | List; filters `state`, `overdue`, `year`, `q` | ADR 0006, decision 6 |
-| GET | `/admin/complaints/:id` | complaints | Sheet, answers, delivery status | ADR 0006 |
-| POST | `/admin/complaints/:id/answers` | `answerComplaintWorkflow` | Append an answer | ADR 0006 |
-| POST | `/admin/complaints/:id/copy` | complaints | Resend the copy now | ADR 0006 |
-| POST | `/admin/complaints/:id/answers/:answer_id/send` | complaints | Retry an email answer | ADR 0006 |
+| GET | `/admin/complaints` | complaints | `{ complaints: [{ id, number, kind, filed_at, response_due_date, business_days_left, consumer_name, response_channel, state, conditions, copy_sent_at, answered_at }], count, limit, offset }`; filters `state`, `overdue`, `year`, `q` | ADR 0006, decision 6 |
+| GET | `/admin/complaints/:id` | complaints | `{ complaint }`: the list fields, `provider`, `consumer`, `goods`, `claim`, `copy_attempts` and `answers: [{ id, body, channel, communicated_at, delivery_attempts, recorded_by, created_at }]` | ADR 0006 |
+| POST | `/admin/complaints/:id/answers` | `answerComplaintWorkflow` | Append an answer: `{ body, delivered_on? }`; `delivered_on` is required for a letter and refused for email. 201 with the detail | ADR 0006 |
+| POST | `/admin/complaints/:id/copy` | complaints | Resend the copy now: `{ copy: "sent" \| "pending" }` | ADR 0006 |
+| POST | `/admin/complaints/:id/answers/:answer_id/send` | complaints | Retry an email answer: the detail; 400 `not_allowed` when it is already sent or a letter | ADR 0006 |
 | GET, POST | `/admin/suppliers` | procurement | List, create | procurement |
 | POST | `/admin/suppliers/:id` | procurement | Edit | procurement |
 | GET, POST | `/admin/supplier-offers` | procurement | Offers per variant | procurement |

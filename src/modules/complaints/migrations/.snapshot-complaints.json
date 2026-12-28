@@ -1,0 +1,1386 @@
+{
+  "namespaces": [
+    "public"
+  ],
+  "name": "public",
+  "tables": [
+    {
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": true,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "number": {
+          "name": "number",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "integer"
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "integer"
+        },
+        "submission_id": {
+          "name": "submission_id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "submission_hash": {
+          "name": "submission_hash",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "access_token": {
+          "name": "access_token",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "filed_at": {
+          "name": "filed_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "response_due_date": {
+          "name": "response_due_date",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "reclamo",
+            "queja"
+          ],
+          "mappedType": "enum"
+        },
+        "response_channel": {
+          "name": "response_channel",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "email",
+            "carta"
+          ],
+          "mappedType": "enum"
+        },
+        "declaration_accepted": {
+          "name": "declaration_accepted",
+          "type": "boolean",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "boolean"
+        },
+        "copy_sent_at": {
+          "name": "copy_sent_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "copy_attempts": {
+          "name": "copy_attempts",
+          "type": "integer",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "0",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "integer"
+        },
+        "answered_at": {
+          "name": "answered_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "provider_trade_name": {
+          "name": "provider_trade_name",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "provider_legal_name": {
+          "name": "provider_legal_name",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "provider_ruc": {
+          "name": "provider_ruc",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "provider_address": {
+          "name": "provider_address",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_first_name": {
+          "name": "consumer_first_name",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_last_name": {
+          "name": "consumer_last_name",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_document_type": {
+          "name": "consumer_document_type",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "dni",
+            "ce"
+          ],
+          "mappedType": "enum"
+        },
+        "consumer_document_number": {
+          "name": "consumer_document_number",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_email": {
+          "name": "consumer_email",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_phone": {
+          "name": "consumer_phone",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_address_line": {
+          "name": "consumer_address_line",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_distrito_code": {
+          "name": "consumer_distrito_code",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_departamento_name": {
+          "name": "consumer_departamento_name",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_provincia_name": {
+          "name": "consumer_provincia_name",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "consumer_distrito_name": {
+          "name": "consumer_distrito_name",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "guardian_full_name": {
+          "name": "guardian_full_name",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "guardian_address": {
+          "name": "guardian_address",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "guardian_phone": {
+          "name": "guardian_phone",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "guardian_email": {
+          "name": "guardian_email",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "goods_type": {
+          "name": "goods_type",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "producto",
+            "servicio"
+          ],
+          "mappedType": "enum"
+        },
+        "goods_order_number": {
+          "name": "goods_order_number",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "goods_description": {
+          "name": "goods_description",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "claimed_amount": {
+          "name": "claimed_amount",
+          "type": "numeric",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "decimal"
+        },
+        "currency_code": {
+          "name": "currency_code",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "claim_detail": {
+          "name": "claim_detail",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "claim_request": {
+          "name": "claim_request",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "raw_claimed_amount": {
+          "name": "raw_claimed_amount",
+          "type": "jsonb",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "json"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        }
+      },
+      "name": "complaint",
+      "schema": "public",
+      "indexes": [
+        {
+          "keyName": "IDX_complaint_number_unique",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_complaint_number_unique\" ON \"complaint\" (\"number\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_complaint_submission_id_unique",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_complaint_submission_id_unique\" ON \"complaint\" (\"submission_id\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_complaint_deleted_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_complaint_deleted_at\" ON \"complaint\" (\"deleted_at\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_complaint_year_sequence_unique",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_complaint_year_sequence_unique\" ON \"complaint\" (\"year\", \"sequence\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_complaint_answered_at_response_due_date",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_complaint_answered_at_response_due_date\" ON \"complaint\" (\"answered_at\", \"response_due_date\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "complaint_pkey",
+          "columnNames": [
+            "id"
+          ],
+          "composite": false,
+          "constraint": true,
+          "primary": true,
+          "unique": true
+        }
+      ],
+      "checks": [
+        {
+          "name": "complaint_number_format",
+          "expression": "number ~ '^[0-9]{9}-[0-9]{4}$'",
+          "definition": "check ((number ~ '^[0-9]{9}-[0-9]{4}$'))"
+        },
+        {
+          "name": "complaint_year_range",
+          "expression": "year BETWEEN 1000 AND 9999",
+          "definition": "check ((year BETWEEN 1000 AND 9999))"
+        },
+        {
+          "name": "complaint_sequence_range",
+          "expression": "sequence BETWEEN 1 AND 999999999",
+          "definition": "check ((sequence BETWEEN 1 AND 999999999))"
+        },
+        {
+          "name": "complaint_submission_id_format",
+          "expression": "submission_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'",
+          "definition": "check ((submission_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))"
+        },
+        {
+          "name": "complaint_submission_hash_format",
+          "expression": "submission_hash ~ '^[0-9a-f]{64}$'",
+          "definition": "check ((submission_hash ~ '^[0-9a-f]{64}$'))"
+        },
+        {
+          "name": "complaint_access_token_format",
+          "expression": "access_token ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'",
+          "definition": "check ((access_token ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))"
+        },
+        {
+          "name": "complaint_due_date_format",
+          "expression": "response_due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'",
+          "definition": "check ((response_due_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))"
+        },
+        {
+          "name": "complaint_declaration_accepted",
+          "expression": "declaration_accepted = true",
+          "definition": "check ((declaration_accepted = true))"
+        },
+        {
+          "name": "complaint_copy_attempts_range",
+          "expression": "copy_attempts >= 0",
+          "definition": "check ((copy_attempts >= 0))"
+        },
+        {
+          "name": "complaint_provider_trade_name",
+          "expression": "btrim(provider_trade_name) <> ''",
+          "definition": "check ((btrim(provider_trade_name) <> ''))"
+        },
+        {
+          "name": "complaint_provider_legal_name",
+          "expression": "btrim(provider_legal_name) <> ''",
+          "definition": "check ((btrim(provider_legal_name) <> ''))"
+        },
+        {
+          "name": "complaint_provider_ruc",
+          "expression": "provider_ruc ~ '^(10|20)[0-9]{9}$'",
+          "definition": "check ((provider_ruc ~ '^(10|20)[0-9]{9}$'))"
+        },
+        {
+          "name": "complaint_provider_address",
+          "expression": "btrim(provider_address) <> ''",
+          "definition": "check ((btrim(provider_address) <> ''))"
+        },
+        {
+          "name": "complaint_consumer_first_name",
+          "expression": "btrim(consumer_first_name) <> '' AND char_length(consumer_first_name) <= 60",
+          "definition": "check ((btrim(consumer_first_name) <> '' AND char_length(consumer_first_name) <= 60))"
+        },
+        {
+          "name": "complaint_consumer_last_name",
+          "expression": "btrim(consumer_last_name) <> '' AND char_length(consumer_last_name) <= 60",
+          "definition": "check ((btrim(consumer_last_name) <> '' AND char_length(consumer_last_name) <= 60))"
+        },
+        {
+          "name": "complaint_consumer_dni_format",
+          "expression": "consumer_document_type <> 'dni' OR consumer_document_number ~ '^[0-9]{8}$'",
+          "definition": "check ((consumer_document_type <> 'dni' OR consumer_document_number ~ '^[0-9]{8}$'))"
+        },
+        {
+          "name": "complaint_consumer_ce_format",
+          "expression": "consumer_document_type <> 'ce' OR consumer_document_number ~ '^[A-Z0-9]{9,12}$'",
+          "definition": "check ((consumer_document_type <> 'ce' OR consumer_document_number ~ '^[A-Z0-9]{9,12}$'))"
+        },
+        {
+          "name": "complaint_consumer_email",
+          "expression": "btrim(consumer_email) <> '' AND char_length(consumer_email) <= 254 AND consumer_email = lower(btrim(consumer_email))",
+          "definition": "check ((btrim(consumer_email) <> '' AND char_length(consumer_email) <= 254 AND consumer_email = lower(btrim(consumer_email))))"
+        },
+        {
+          "name": "complaint_consumer_phone",
+          "expression": "consumer_phone ~ '^[0-9]{6,15}$'",
+          "definition": "check ((consumer_phone ~ '^[0-9]{6,15}$'))"
+        },
+        {
+          "name": "complaint_consumer_address_line",
+          "expression": "btrim(consumer_address_line) <> '' AND char_length(consumer_address_line) <= 150",
+          "definition": "check ((btrim(consumer_address_line) <> '' AND char_length(consumer_address_line) <= 150))"
+        },
+        {
+          "name": "complaint_consumer_distrito_code",
+          "expression": "consumer_distrito_code ~ '^[0-9]{6}$'",
+          "definition": "check ((consumer_distrito_code ~ '^[0-9]{6}$'))"
+        },
+        {
+          "name": "complaint_consumer_departamento_name",
+          "expression": "btrim(consumer_departamento_name) <> ''",
+          "definition": "check ((btrim(consumer_departamento_name) <> ''))"
+        },
+        {
+          "name": "complaint_consumer_provincia_name",
+          "expression": "btrim(consumer_provincia_name) <> ''",
+          "definition": "check ((btrim(consumer_provincia_name) <> ''))"
+        },
+        {
+          "name": "complaint_consumer_distrito_name",
+          "expression": "btrim(consumer_distrito_name) <> ''",
+          "definition": "check ((btrim(consumer_distrito_name) <> ''))"
+        },
+        {
+          "name": "complaint_guardian_needs_name",
+          "expression": "guardian_full_name IS NOT NULL OR (guardian_address IS NULL AND guardian_phone IS NULL AND guardian_email IS NULL)",
+          "definition": "check ((guardian_full_name IS NOT NULL OR (guardian_address IS NULL AND guardian_phone IS NULL AND guardian_email IS NULL)))"
+        },
+        {
+          "name": "complaint_guardian_full_name",
+          "expression": "btrim(guardian_full_name) <> '' AND char_length(guardian_full_name) <= 120",
+          "definition": "check ((btrim(guardian_full_name) <> '' AND char_length(guardian_full_name) <= 120))"
+        },
+        {
+          "name": "complaint_guardian_address",
+          "expression": "btrim(guardian_address) <> '' AND char_length(guardian_address) <= 150",
+          "definition": "check ((btrim(guardian_address) <> '' AND char_length(guardian_address) <= 150))"
+        },
+        {
+          "name": "complaint_guardian_phone",
+          "expression": "guardian_phone ~ '^[0-9]{6,15}$'",
+          "definition": "check ((guardian_phone ~ '^[0-9]{6,15}$'))"
+        },
+        {
+          "name": "complaint_guardian_email",
+          "expression": "btrim(guardian_email) <> '' AND char_length(guardian_email) <= 254 AND guardian_email = lower(btrim(guardian_email))",
+          "definition": "check ((btrim(guardian_email) <> '' AND char_length(guardian_email) <= 254 AND guardian_email = lower(btrim(guardian_email))))"
+        },
+        {
+          "name": "complaint_goods_order_number",
+          "expression": "goods_order_number ~ '^MG-[0-9]{4}-[0-9]{6}$'",
+          "definition": "check ((goods_order_number ~ '^MG-[0-9]{4}-[0-9]{6}$'))"
+        },
+        {
+          "name": "complaint_goods_description",
+          "expression": "btrim(goods_description) <> '' AND char_length(goods_description) <= 500",
+          "definition": "check ((btrim(goods_description) <> '' AND char_length(goods_description) <= 500))"
+        },
+        {
+          "name": "complaint_claimed_amount_range",
+          "expression": "claimed_amount >= 0",
+          "definition": "check ((claimed_amount >= 0))"
+        },
+        {
+          "name": "complaint_currency_with_amount",
+          "expression": "(currency_code IS NULL) = (claimed_amount IS NULL)",
+          "definition": "check (((currency_code IS NULL) = (claimed_amount IS NULL)))"
+        },
+        {
+          "name": "complaint_currency_code_format",
+          "expression": "currency_code ~ '^[a-z]{3}$'",
+          "definition": "check ((currency_code ~ '^[a-z]{3}$'))"
+        },
+        {
+          "name": "complaint_claim_detail",
+          "expression": "btrim(claim_detail) <> '' AND char_length(claim_detail) <= 4000",
+          "definition": "check ((btrim(claim_detail) <> '' AND char_length(claim_detail) <= 4000))"
+        },
+        {
+          "name": "complaint_claim_request",
+          "expression": "btrim(claim_request) <> '' AND char_length(claim_request) <= 2000",
+          "definition": "check ((btrim(claim_request) <> '' AND char_length(claim_request) <= 2000))"
+        }
+      ],
+      "foreignKeys": {},
+      "nativeEnums": {}
+    },
+    {
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": true,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "complaint_id": {
+          "name": "complaint_id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "channel": {
+          "name": "channel",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [
+            "email",
+            "carta"
+          ],
+          "mappedType": "enum"
+        },
+        "communicated_at": {
+          "name": "communicated_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "delivery_attempts": {
+          "name": "delivery_attempts",
+          "type": "integer",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "0",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "integer"
+        },
+        "notification_id": {
+          "name": "notification_id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "recorded_by": {
+          "name": "recorded_by",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        }
+      },
+      "name": "complaint_answer",
+      "schema": "public",
+      "indexes": [
+        {
+          "keyName": "IDX_complaint_answer_complaint_id",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_complaint_answer_complaint_id\" ON \"complaint_answer\" (\"complaint_id\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_complaint_answer_deleted_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_complaint_answer_deleted_at\" ON \"complaint_answer\" (\"deleted_at\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "complaint_answer_pkey",
+          "columnNames": [
+            "id"
+          ],
+          "composite": false,
+          "constraint": true,
+          "primary": true,
+          "unique": true
+        }
+      ],
+      "checks": [
+        {
+          "name": "complaint_answer_body",
+          "expression": "btrim(body) <> '' AND char_length(body) <= 4000",
+          "definition": "check ((btrim(body) <> '' AND char_length(body) <= 4000))"
+        },
+        {
+          "name": "complaint_answer_delivery_attempts",
+          "expression": "delivery_attempts >= 0",
+          "definition": "check ((delivery_attempts >= 0))"
+        },
+        {
+          "name": "complaint_answer_carta_without_attempts",
+          "expression": "channel <> 'carta' OR delivery_attempts = 0",
+          "definition": "check ((channel <> 'carta' OR delivery_attempts = 0))"
+        },
+        {
+          "name": "complaint_answer_recorded_by",
+          "expression": "btrim(recorded_by) <> ''",
+          "definition": "check ((btrim(recorded_by) <> ''))"
+        }
+      ],
+      "foreignKeys": {
+        "complaint_answer_complaint_id_foreign": {
+          "constraintName": "complaint_answer_complaint_id_foreign",
+          "columnNames": [
+            "complaint_id"
+          ],
+          "localTableName": "public.complaint_answer",
+          "referencedColumnNames": [
+            "id"
+          ],
+          "referencedTableName": "public.complaint",
+          "updateRule": "cascade"
+        }
+      },
+      "nativeEnums": {}
+    },
+    {
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": true,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "integer"
+        },
+        "last_sequence": {
+          "name": "last_sequence",
+          "type": "integer",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "integer"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": "now()",
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamptz",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "datetime"
+        }
+      },
+      "name": "complaint_counter",
+      "schema": "public",
+      "indexes": [
+        {
+          "keyName": "IDX_complaint_counter_year_unique",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_complaint_counter_year_unique\" ON \"complaint_counter\" (\"year\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "IDX_complaint_counter_deleted_at",
+          "columnNames": [],
+          "composite": false,
+          "constraint": false,
+          "primary": false,
+          "unique": false,
+          "expression": "CREATE INDEX IF NOT EXISTS \"IDX_complaint_counter_deleted_at\" ON \"complaint_counter\" (\"deleted_at\") WHERE deleted_at IS NULL"
+        },
+        {
+          "keyName": "complaint_counter_pkey",
+          "columnNames": [
+            "id"
+          ],
+          "composite": false,
+          "constraint": true,
+          "primary": true,
+          "unique": true
+        }
+      ],
+      "checks": [
+        {
+          "name": "complaint_counter_year_range",
+          "expression": "year BETWEEN 1000 AND 9999",
+          "definition": "check ((year BETWEEN 1000 AND 9999))"
+        },
+        {
+          "name": "complaint_counter_last_sequence",
+          "expression": "last_sequence >= 1",
+          "definition": "check ((last_sequence >= 1))"
+        }
+      ],
+      "foreignKeys": {},
+      "nativeEnums": {}
+    }
+  ],
+  "nativeEnums": {}
+}

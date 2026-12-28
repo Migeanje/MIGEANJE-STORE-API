@@ -24,7 +24,7 @@ Derived from the same facts. They drive the admin badges and the alerts, never t
 ```mermaid
 stateDiagram-v2
     [*] --> filed: sheet filed and numbered
-    filed --> filed: copy sent or retried, deadline approaches or passes
+    filed --> filed: copy sent or resent, deadline approaches or passes
     filed --> answered: first answer reaches the consumer
     answered --> answered: further answer appended
     answered --> [*]
@@ -49,13 +49,12 @@ The copy and every email answer follow the same steps. Delivery is tracked per s
 | Claim | Increment the attempt counter only if the message is not sent yet and the counter still holds the value read. Only the winner sends |
 | Send | Notification Module, channel `email`, `idempotency_key` `complaint-copy:<complaint id>:<attempt>` or `complaint-answer:<answer id>:<attempt>` |
 | Success | Set `copy_sent_at`, or set `communicated_at` and, the first time, `answered_at` |
-| Failure | Leave the timestamp null. `retry-complaint-copies` tries again every 15 minutes, up to 8 attempts |
-| Give up | After the 8th failure, alert the owner once. The owner can resend from the admin at any time |
+| Failure | Leave the timestamp null and alert the owner at once. The owner sends it again from the admin (ADR 0009, M29) |
 
 ## Events that do not change the state
 
 - **Copy sent.** Clears `copy_pending`.
-- **Copy attempt fails.** The sheet stays `copy_pending` and the retry job tries again.
+- **Copy attempt fails.** The sheet stays `copy_pending` until the owner resends it.
 - **Email answer recorded but not delivered.** The sheet stays `filed` with `answer_delivery_pending` until a send succeeds.
 - **Deadline approaches or passes.** `due_soon`, then `overdue`. The sheet stays `filed` and the alerts continue until it is answered.
 - **Further answer after `answered`.** It is appended; `answered_at` keeps the first date.
@@ -70,9 +69,8 @@ The copy and every email answer follow the same steps. Delivery is tracked per s
 
 ## Side effects
 
-- `complaint.filed`, emitted by `emitEventStep` after `fileComplaintWorkflow` succeeds: a subscriber alerts the owner.
+- `complaint.filed`, emitted by the last step of `fileComplaintWorkflow`: a subscriber alerts the owner.
 - Filing: the route runs `sendComplaintCopyWorkflow` right away. The consumer receives "Copia de tu Hoja de Reclamación 000000012-2026".
-- `retry-complaint-copies` (every 15 minutes): resends pending copies and pending email answers.
 - `complaint-deadline-alerts` (daily, 08:00 Lima): alerts at 5 and 2 business days left, on the due date, and every day while overdue.
 - Email answer: the consumer receives "Respuesta a tu Hoja de Reclamación 000000012-2026".
 - Alerts carry the number, kind and dates only, never personal data.
