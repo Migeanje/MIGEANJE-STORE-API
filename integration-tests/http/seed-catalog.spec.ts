@@ -264,7 +264,26 @@ medusaIntegrationTestRunner({
         )
         const item = { variant_id: appleVariant?.id, quantity: 1 }
 
-        // Barrier 1: the availability rule.
+        // Barrier 1: the availability rule, even with stock.
+        const [stocked] = await graphRows<{
+          inventory_items: { inventory_item_id: string }[]
+        }>(
+          container,
+          "product_variant",
+          ["inventory_items.inventory_item_id"],
+          { id: appleVariant?.id },
+        )
+        await updateInventoryLevelsWorkflow(container).run({
+          input: {
+            updates: [
+              {
+                inventory_item_id: stocked.inventory_items[0].inventory_item_id,
+                location_id: setup.stockLocationId,
+                stocked_quantity: 10,
+              },
+            ],
+          },
+        })
         const added = await api
           .post(`/store/carts/${cart.data.cart.id}/line-items`, item, {
             headers,
