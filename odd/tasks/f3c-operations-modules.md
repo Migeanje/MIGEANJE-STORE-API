@@ -66,8 +66,8 @@
 - [ ] T4b — S12. Email links in development, branch `feat/f3c-dev-email-links`. Route: inline.
 - [ ] T5 — S2. Complaints module and alerts, branch `feat/f3c-complaints`. Delegated writers, at most two at a time (the laptop is short of memory), then an independent verifier:
   - [x] T5a: module core, numbering, immutability, provider configuration (S2.1, 6, 8, 10). First.
-  - T5b: filing, constancia and copy (S2.2–5).
-  - T5c: admin API, answers and alerts (S2.7, 9).
+  - [x] T5b: filing, constancia and copy (S2.2–5).
+  - [x] T5c: admin API, answers and alerts (S2.7, 9).
 - [ ] T6 — S3. Procurement module.
 - [ ] T7 — S4. Manual billing adapter.
 - [ ] T8 — S5. Nuevo RUS cap and boot check.
@@ -89,6 +89,8 @@
 - P11 — A NUL byte in a cart id answers 500 on the receipt and estimate routes, as core's own `GET /store/carts/:id` does. A shipping option with both a plain and a region-ruled PEN price shows the plain one in `shipping-rates`; the seed creates none.
 - P12 — Every `receipt_required` refusal uses one of the 10 completion attempts per cart and hour (M13). The storefront should post the receipt before it completes.
 - P13 — A charge that landed, whose answer was lost and whose product cannot be bought at the retry stays at Culqi without an order: the retry answers `variant_unavailable`. For a stock shortage core did the same before T4. New with T4: a product unpublished, deleted, moved out of the channel or to the Apple line, or with `manage_inventory` turned off, between the charge and the retry; before, that order would have been placed. Accepted: it needs both events within one checkout, and letting an unknown charge skip the check could charge for a withdrawn product. The daily report lists it as "Cobro sin pedido" (with F3b P43).
+- P14 — If the API is down from 08:00 to 09:00 Lima, that day's complaints message is not sent. Overdue lines return the next day; the 5 and 2 day lines are lost. The admin list always shows them.
+- P15 — If a complaint is filed while Redis is down and the process restarts before Redis returns, its Telegram alert is lost. The sheet, its copy and the deadline alerts are not affected.
 
 ## Log
 
@@ -125,3 +127,5 @@
 - L20 (2026-12-28) — Correction: empty `TELEGRAM_*` variables in the shell do NOT disable Telegram; the values of `.env` still win. No message was sent by F3c: its test processes never use the real API, and its server ran for under a minute, away from 09:00. To run a second server safely: `TELEGRAM_API_URL=http://127.0.0.1:9` (checked: the alert fails locally).
 - L21 (2026-12-28) — T5 started while PR #22 waits for its merge; the branch will be rebased onto the updated main before its PR. Forks closed with the safest reading (S2.3, 9, 10). The ADR 0006 texts about the retry job, n8n and the flood alert are superseded by ADR 0009.
 - L22 (2026-12-28) — T5a done and read by the parent: unit 223, module 102, lint and typecheck clean. The unit suites were RED on the missing module; the integration spec was not run before the code (no RED). Decisions: 409 is `MedusaError.Types.CONFLICT`; transactions come from `baseRepository_.transaction`, because Biome cannot parse the parameter decorators of `@InjectTransactionManager`; the 15 generated writes are overridden on the prototype. Risk: items 1, 4 and 5.
+- L23 (2026-12-28) — T5b and T5c built in parallel; the parent read all of it. GREEN: unit 78 (complaints, emails, guards) and the alert suites, `complaints-store` 9, `complaints-admin` 10, `checkout-guards` 12, lint and typecheck clean. Both HTTP specs were written after the code (no RED).
+- L24 (2026-12-28) — Live on port 9001 with an isolated Redis: filed 000000001-2026 (201), the same submission again (200, same number), constancia 200 and 404 with a wrong token. Then Redis was shut down: two more filings answered 201 in 0.6 and 1.1 s with the next numbers. `/admin/complaints` without a session: 401.

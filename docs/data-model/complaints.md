@@ -35,7 +35,7 @@ Delivery of the copy and of the answer:
 | Field | Type | Constraints | Notes |
 |---|---|---|---|
 | `copy_sent_at` | `dateTime` | nullable; set once | Set when the notification `status` is `success` |
-| `copy_attempts` | `number` | ≥ 0; default 0 | Claimed before each send; the 8th failure alerts the owner |
+| `copy_attempts` | `number` | ≥ 0; default 0 | Claimed before each send |
 | `answered_at` | `dateTime` | nullable; set once | `communicated_at` of the first answer that reached the consumer |
 
 Provider, snapshotted at filing from the module options:
@@ -114,7 +114,7 @@ None. ADR 0006 rejects a link to the order: the order number is what the consume
 
 ## Service operations
 
-The service is the only entry point (ADR 0006, decision 1). Generated `update`, `delete` and `softDelete` methods of `complaint` and `complaint_answer` are blocked; mechanism: Not verified; F3 spike.
+The service is the only entry point (ADR 0006, decision 1). The generated create, update, delete, soft delete and restore methods of the three models throw: they are overridden on the service prototype.
 
 - `file(input, submission)`: numbers and stores the sheet in one transaction (public `@InjectManager()` method, protected `@InjectTransactionManager()` method; [Database operations](https://docs.medusajs.com/learn/fundamentals/modules/db-operations)). Returns the existing sheet for a known `submission_id` and hash; refuses a known ID with another hash.
 - `retrieveForConstancia(number, accessToken, now)`: the sheet during the first hour after `filed_at`; otherwise not found.
@@ -123,7 +123,7 @@ The service is the only entry point (ADR 0006, decision 1). Generated `update`, 
 - `claimAnswerDelivery(answerId, expectedAttempts)` and `markAnswerCommunicated(answerId, at, notificationId)`.
 - `stateOf(sheet, today)`: `filed` or `answered`, plus the conditions `copy_pending`, `due_soon`, `overdue`, `answer_delivery_pending`, `answered_late`. Pure.
 - `listForAdmin({ state, overdue, year, q })`: open sheets by `response_due_date`.
-- `pendingDeliveries(now)`: copies and email answers for `retry-complaint-copies`.
+- `claimCopyResend(id, expectedAttempts)`: the owner's resend, sent or not.
 - `dueForAlerts(today)`: sheets at 5 and 2 business days left, due today and overdue, for `complaint-deadline-alerts`.
 
 ### Routes that need this module (ADR 0006; T8 fixes the names)
@@ -151,8 +151,6 @@ The service is the only entry point (ADR 0006, decision 1). Generated `update`, 
 
 ## Open items
 
-- F3 spike: exact upsert SQL, table and column names, and the counter row's `id`.
-- F3 spike: how to block the generated update and delete methods.
 - Proposed: one typed column per sheet field. Alternative: `json` snapshots for provider, consumer and goods; fewer columns, but no database checks on the legal fields.
 - Proposed: a `carta` answer stores 00:00 Lima of its delivery date. Alternative: a separate `delivered_on` text date, at the cost of two ways to read `answered_at`.
 - Proposed: answer body at most 4,000 characters, like F1 `claim.detail`.

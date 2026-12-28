@@ -194,6 +194,18 @@ Medusa and PostgreSQL facts:
 
 8. **The state is derived** (proposed). A sheet is `filed` until an answer reaches the consumer, then `answered`. No status column. Overdue is a condition of a `filed` sheet, not a state. The [complaint state machine](../state-machines/complaint.md) has the details.
 
+## Amendments from F3c
+
+As built (2026-12-28). Where this section and an older decision differ, this section wins; ADR 0009 decides what waits.
+
+- **Not built (ADR 0009):** the job `retry-complaint-copies` and its 8 attempts, the storefront throttle, the flood alert and n8n. A copy or an email answer that fails alerts the owner at once, who sends it again from the admin.
+- **Body.** Blank optional texts are stored as null. The hash covers the normalized body, so spaces, letter case in emails and key order do not make it another submission.
+- **`complaint.filed`** is emitted without `emitEventStep`, and is not awaited: with the Redis event bus, that step waits while Redis is down, and the book must stay open. With Redis down, filing is also not throttled; the owner is alerted once per hour.
+- **Answers.** One lock per answer, so two clicks send one email. An email that was accepted but not recorded is recorded by the next retry, not sent again.
+- **Deadline alerts** go in one message at 08:00 Lima, tried again every 15 minutes until 09:00. The 5 and 2 day lines go out on weekdays only.
+- **Transactions** come from the module's base repository, not from `@InjectTransactionManager`: Biome cannot parse the parameter decorators it needs.
+- **Provider identity:** `BUSINESS_LEGAL_NAME`, `BUSINESS_RUC` and `BUSINESS_ADDRESS`.
+
 ## Consequences
 
 - No gaps and no duplicate numbers. A failed filing consumes no number. A double submit returns the first sheet.
