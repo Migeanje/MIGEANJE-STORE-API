@@ -418,7 +418,8 @@ class ComplaintsModuleService extends MedusaService({
 
   /**
    * Appends an answer on the channel the consumer chose. A letter is already
-   * delivered, so it answers the sheet; an email does once it is sent.
+   * delivered, so it answers the sheet; an email does once it is sent. The same
+   * text again (and delivery date, for a letter) returns the answer it has.
    */
   async appendAnswer(
     complaintId: string,
@@ -462,6 +463,18 @@ class ComplaintsModuleService extends MedusaService({
         deliveredOn === null
           ? null
           : letterDeliveryInstant(deliveredOn, new Date(sheet.filed_at), now)
+      // Answers can never be removed, so a double click must not leave two.
+      // The lock on the sheet makes the second one wait and find the first.
+      const [same] = await sql(context).execute<{ id: string }>(
+        `select id from complaint_answer
+       where complaint_id = ? and body = ?
+         and communicated_at is not distinct from
+           case when channel = 'carta' then ?::timestamptz else communicated_at end
+         and deleted_at is null
+       order by created_at limit 1`,
+        [complaintId, body, communicatedAt],
+      )
+      if (same) return same.id
       const answer = await this.answers_.create(
         {
           complaint_id: complaintId,

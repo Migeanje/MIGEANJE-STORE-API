@@ -19,8 +19,12 @@ jest.mock("../../src/lib/admin-alert", () => ({
   alertOncePerHour: () => {},
 }))
 
-/** Counts the emails; `mockEmail.down` makes them fail before the provider. */
-const mockEmail = { down: false, sent: [] as Record<string, unknown>[] }
+/** Counts the emails; `down` makes them fail before the provider, `delay` slow. */
+const mockEmail = {
+  down: false,
+  delay: 0,
+  sent: [] as Record<string, unknown>[],
+}
 jest.mock("../../src/workflows/complaints/deliver-email", () => {
   const actual = jest.requireActual(
     "../../src/workflows/complaints/deliver-email",
@@ -30,6 +34,7 @@ jest.mock("../../src/workflows/complaints/deliver-email", () => {
       container: unknown,
       message: Record<string, unknown>,
     ) => {
+      await new Promise((done) => setTimeout(done, mockEmail.delay))
       if (mockEmail.down) throw new Error("The complaints email was not sent")
       const delivered = await actual.deliverComplaintEmail(container, message)
       mockEmail.sent.push(message)
@@ -82,6 +87,7 @@ medusaIntegrationTestRunner({
       beforeEach(() => {
         mockAlert.mockReset().mockResolvedValue(undefined)
         mockEmail.down = false
+        mockEmail.delay = 0
         mockEmail.sent = []
       })
 
@@ -133,6 +139,41 @@ medusaIntegrationTestRunner({
         ]) {
           expect((await api.post(url, {}, anonymous)).status).toBe(401)
         }
+      })
+
+      it("sends one copy for two resends at once, and another one later", async () => {
+        const { id } = await file()
+        mockEmail.delay = 600
+
+        const first = post(`/admin/complaints/${id}/copy`)
+        await new Promise((done) => setTimeout(done, 300))
+        const both = await Promise.all([
+          first,
+          post(`/admin/complaints/${id}/copy`),
+        ])
+
+        expect(both.map(({ data }) => data)).toEqual([
+          { copy: "sent" },
+          { copy: "sent" },
+        ])
+        expect(mockEmail.sent).toHaveLength(1)
+        await post(`/admin/complaints/${id}/copy`)
+        expect(mockEmail.sent).toHaveLength(2)
+      })
+
+      it("keeps and sends one answer for a double click", async () => {
+        const { id } = await file()
+
+        const both = await Promise.all(
+          [1, 2].map(() => answer(id, { body: "Atendido" })),
+        )
+
+        expect(both.map(({ status }) => status)).toEqual([201, 201])
+        const { data } = await get(`/admin/complaints/${id}`)
+        expect(data.complaint.answers).toHaveLength(1)
+        expect(mockEmail.sent).toHaveLength(1)
+        await answer(id, { body: "Atendido, con más detalle" })
+        expect(mockEmail.sent).toHaveLength(2)
       })
 
       it("lists open sheets by due date, then answered ones, with filters and pages", async () => {

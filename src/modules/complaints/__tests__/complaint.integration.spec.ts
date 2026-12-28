@@ -170,6 +170,27 @@ moduleIntegrationTestRunner<ComplaintsModuleService>({
         expect((await file(2)).sequence).toBe(2)
       })
 
+      it("stores no sheet when the counter fails at commit", async () => {
+        await sql(
+          `create function boom() returns trigger language plpgsql
+           as $$ begin raise exception 'boom'; end $$`,
+        )
+        await sql(
+          `create constraint trigger boom after insert or update
+           on complaint_counter deferrable initially deferred
+           for each row execute function boom()`,
+        )
+        try {
+          await rejectsWithType(
+            service.file(sheet, submission(1)),
+            MedusaError.Types.DB_ERROR,
+          )
+          expect(await sql("select number from complaint")).toEqual([])
+        } finally {
+          await sql("drop function boom() cascade")
+        }
+      })
+
       it("returns the stored sheet for the same id and hash", async () => {
         const first = await service.file(sheet, submission(1))
         now = "2026-12-02T15:00:00Z"
@@ -391,6 +412,25 @@ moduleIntegrationTestRunner<ComplaintsModuleService>({
     })
 
     describe("answers", () => {
+      it("keeps one answer when the same one is recorded twice", async () => {
+        const { id } = await file(1)
+        const twice = await Promise.all(
+          [1, 2].map(() => service.appendAnswer(id, { body: "Hecho" }, "u_1")),
+        )
+        expect(twice[0].id).toBe(twice[1].id)
+        const letter = (await file(2, START, carta)).id
+        for (const delivered_on of ["2026-12-01", "2026-12-01"]) {
+          await service.appendAnswer(
+            letter,
+            { body: "Hecho", delivered_on },
+            "u_1",
+          )
+        }
+        expect((await service.getForAdmin(letter)).answers).toHaveLength(1)
+        await service.appendAnswer(id, { body: "Hecho del todo" }, "u_1")
+        expect((await service.getForAdmin(id)).answers).toHaveLength(2)
+      })
+
       it("records a letter delivered on the filing day, on time", async () => {
         const { id } = await file(1, START, carta)
         const answer = await service.appendAnswer(

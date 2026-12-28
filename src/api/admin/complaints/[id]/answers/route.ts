@@ -6,6 +6,7 @@ import { MedusaError } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
 import { answerComplaintWorkflow } from "../../../../../workflows/complaints/answer-complaint"
 import { readComplaintForAdmin } from "../../../../../workflows/complaints/complaint-admin-view"
+import { WITHOUT_EVENT_GROUP } from "../../../../../workflows/complaints/run-context"
 
 // Shapes only; the module checks the text and the delivery date.
 const AnswerBody = z
@@ -25,6 +26,7 @@ export const POST = async (
     )
   }
   await answerComplaintWorkflow(req.scope).run({
+    context: WITHOUT_EVENT_GROUP,
     input: {
       complaint_id: req.params.id,
       actor_id: req.auth_context.actor_id,

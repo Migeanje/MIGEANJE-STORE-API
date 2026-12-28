@@ -116,12 +116,12 @@ None. ADR 0006 rejects a link to the order: the order number is what the consume
 
 The service is the only entry point (ADR 0006, decision 1). The generated create, update, delete, soft delete and restore methods of the three models throw: they are overridden on the service prototype.
 
-- `file(input, submission)`: numbers and stores the sheet in one transaction (public `@InjectManager()` method, protected `@InjectTransactionManager()` method; [Database operations](https://docs.medusajs.com/learn/fundamentals/modules/db-operations)). Returns the existing sheet for a known `submission_id` and hash; refuses a known ID with another hash.
+- `file(input, submission)`: numbers and stores the sheet in one transaction (opened from the module's base repository). Returns the existing sheet for a known `submission_id` and hash; refuses a known ID with another hash.
 - `retrieveForConstancia(number, accessToken, now)`: the sheet during the first hour after `filed_at`; otherwise not found.
 - `claimCopyAttempt(id, expectedAttempts)` and `markCopySent(id, at)`: the claim-then-send rule of the state machine.
 - `appendAnswer(complaintId, input, actorId)`: checks the channel and, for `carta`, the date; sets `answered_at` the first time.
 - `claimAnswerDelivery(answerId, expectedAttempts)` and `markAnswerCommunicated(answerId, at, notificationId)`.
-- `stateOf(sheet, today)`: `filed` or `answered`, plus the conditions `copy_pending`, `due_soon`, `overdue`, `answer_delivery_pending`, `answered_late`. Pure.
+- `stateOf(sheet)`: `filed` or `answered`. `conditionsOf(sheet, answers, today)`: `copy_pending`, `due_soon`, `overdue`, `answer_delivery_pending`, `answered_late`. Pure.
 - `listForAdmin({ state, overdue, year, q })`: open sheets by `response_due_date`.
 - `claimCopyResend(id, expectedAttempts)`: the owner's resend, sent or not.
 - `dueForAlerts(today)`: sheets at 5 and 2 business days left, due today and overdue, for `complaint-deadline-alerts`.
@@ -139,7 +139,7 @@ The service is the only entry point (ADR 0006, decision 1). The generated create
 
 ## Events
 
-- Emitted: `complaint.filed`, by `emitEventStep` after `fileComplaintWorkflow` succeeds. Payload `{ id }` (proposed): no personal data in event payloads. A subscriber alerts the owner.
+- Emitted: `complaint.filed`, by the last step of `fileComplaintWorkflow`, without waiting for the event bus (ADR 0006, amendments). Payload `{ id }` (proposed): no personal data in event payloads. A subscriber alerts the owner.
 - Consumed: none.
 
 ## Seed and data sources

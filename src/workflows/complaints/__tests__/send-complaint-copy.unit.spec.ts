@@ -69,7 +69,9 @@ const setup = (options: Setup = {}) => {
         ? complaints
         : name === "logger"
           ? logger
-          : notifications,
+          : name === "locking"
+            ? { execute: (_key: string, job: () => unknown) => job() }
+            : notifications,
   } as never
   return { container, complaints, sent, logger }
 }

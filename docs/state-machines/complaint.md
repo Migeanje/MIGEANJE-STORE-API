@@ -69,7 +69,7 @@ The copy and every email answer follow the same steps. Delivery is tracked per s
 
 ## Side effects
 
-- `complaint.filed`, emitted by `emitEventStep` after `fileComplaintWorkflow` succeeds: a subscriber alerts the owner.
+- `complaint.filed`, emitted by the last step of `fileComplaintWorkflow`: a subscriber alerts the owner.
 - Filing: the route runs `sendComplaintCopyWorkflow` right away. The consumer receives "Copia de tu Hoja de Reclamación 000000012-2026".
 - `complaint-deadline-alerts` (daily, 08:00 Lima): alerts at 5 and 2 business days left, on the due date, and every day while overdue.
 - Email answer: the consumer receives "Respuesta a tu Hoja de Reclamación 000000012-2026".

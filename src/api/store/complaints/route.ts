@@ -3,12 +3,12 @@ import {
   fileComplaintWorkflow,
   parseComplaintBody,
 } from "../../../workflows/complaints/file-complaint"
+import { WITHOUT_EVENT_GROUP } from "../../../workflows/complaints/run-context"
 import {
   type CopyOutcome,
   reportCopyFailure,
   sendComplaintCopyWorkflow,
 } from "../../../workflows/complaints/send-complaint-copy"
-import { WITHOUT_EVENT_GROUP } from "./run-context"
 
 export const POST = async (req: MedusaRequest, res: MedusaResponse) => {
   const { result } = await fileComplaintWorkflow(req.scope).run({
