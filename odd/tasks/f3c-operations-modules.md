@@ -33,14 +33,23 @@
   5. `GET /store/carts/:id/delivery-estimate` -> 200 `{ "delivery_estimate": null | { "delivery_from": "YYYY-MM-DD", "delivery_to": "YYYY-MM-DD", "transit_days": { "min", "max" }, "lead_time_days": { "min", "max" } | null } }`; "null while the cart has no shipping method". `delivery_from` and `delivery_to` are the data model's names for F4's `earliest` and `latest`. `lead_time_days` is null until procurement exists.
   6. Completion hook: "code "receipt_required" when the cart has no receipt type"; `factura_not_enabled` for a factura while the flag is off. A repeated completion of a cart that already has its order still answers the order.
   - Only the `receipt_request` model of the sunat-billing module is built here; the rest is S4.
-- S11 — F4 request #856: `validate` hooks on add, update and complete with codes `quantity_limit`, `variant_unavailable`, `backorder_override_not_allowed` (ADR 0007 point 5). "`code` must reach the JSON body."
+- S11 — F4 request #856 and ADR 0007 decisions 5 and 7. `validate` hooks refuse, with HTTP 400 and a `code` in the JSON body ("F4 maps the code, never the message"):
+  1. `quantity_limit`: the sum of every line of a variant is above its `max_quantity`.
+  2. `variant_unavailable`: its status is `unavailable`, or the storefront cannot see it (unpublished, deleted, another sales channel).
+  3. `backorder_override_not_allowed`: an incoming item carries `allow_backorder`, whatever its value.
+  4. A quantity that is not a positive integer: `invalid_data`, no code.
+  - Quantity checked per variant: add = already in the cart plus every incoming item; update = the new quantity of `item_id` plus the other lines of that variant; complete = every line. Lines are read by cart id, not from the hook's untyped `cart`.
+  - Update: quantity 0 removes the line and is always allowed; an update without a quantity change is not checked. An update checks only its own variant, so the customer can always fix or remove a line.
+  - Create (`POST /store/carts` with `items`) is checked too: the ADR names three hooks, but this path would skip them (assumption, S11).
+  - Complete: runs after the Culqi and receipt checks and before any charge. A cart that already has its order is not checked. "The server rejects; it never lowers a quantity silently."
+  - Availability comes from the same function as `GET /store/variant-availability`.
 
 ## Tasks
 
 - [x] T1 — S1. Recheck of the payment corrections. Route: two read-only verifiers (L4, L5); fixes D1–D5 inline, verified (L10, L11). Merged: PR #19, 9588a4a.
 - [x] T2 — S9. Catalog read routes. Route: delegated writer (owner preference: use the gentle-ai subagents). Branch `feat/f3c-catalog-read-routes`. Merged: PR #18, b64adba.
-- [ ] T3 — S10. Checkout routes, branch `feat/f3c-checkout-routes`. Route: two parallel writers with disjoint surfaces: T3a ubigeo, shipping-rates and delivery-estimate (S10.1, 4, 5); T3b sunat-billing `receipt_request`, its routes and the completion hook (S10.2, 3, 6). The parent edits the shared docs.
-- [ ] T4 — S11. Cart availability hooks.
+- [x] T3 — S10. Checkout routes, branch `feat/f3c-checkout-routes`. Route: two parallel writers with disjoint surfaces: T3a ubigeo, shipping-rates and delivery-estimate (S10.1, 4, 5); T3b sunat-billing `receipt_request`, its routes and the completion hook (S10.2, 3, 6). The parent edits the shared docs. Merged: PR #20, 5650399.
+- [ ] T4 — S11. Cart availability hooks, branch `feat/f3c-cart-availability`. Route: one delegated writer, then an independent verifier.
 - [ ] T5 — S2. Complaints module and alerts.
 - [ ] T6 — S3. Procurement module.
 - [ ] T7 — S4. Manual billing adapter.
@@ -62,6 +71,7 @@
 - P10 — The receipt lock works within one process, like core's: no locking provider is configured (with F3b P36, P38, P39). A receipt change that waits more than 30 s for a completion answers 500.
 - P11 — A NUL byte in a cart id answers 500 on the receipt and estimate routes, as core's own `GET /store/carts/:id` does. A shipping option with both a plain and a region-ruled PEN price shows the plain one in `shipping-rates`; the seed creates none.
 - P12 — Every `receipt_required` refusal uses one of the 10 completion attempts per cart and hour (M13). The storefront should post the receipt before it completes.
+- P13 — A charge that landed, whose answer was lost and whose stock is gone at the retry stays at Culqi without an order: the retry answers `variant_unavailable`. Core's own stock check did the same before T4. The daily report lists it as "Cobro sin pedido" (with F3b P43).
 
 ## Log
 
@@ -91,3 +101,5 @@
 - L14 (2026-12-27) — Local runs: every HTTP test deletes `throttle:*` in Redis, so two HTTP suites at once break `checkout-guards`. Give each parallel run its own index, for example `REDIS_URL=redis://localhost:6379/2`.
 - Risk of T3: item 3 (completion now refuses a cart without a receipt, as F4 asked) and item 4 (lock against completion).
 - L15 (2026-12-27) — T3, independent verifier: S10 items 1–6 PASS. No path charges without an order, charges twice or blocks recovery: 3DS and a lost answer, each with the contact posted again in between, end with one charge and one order. No `fields=` query exposes the document. Its two proposed tests are added (lost charge, calendar end). The rest → P11, P12.
+- L16 (2026-12-27) — Owner merged PR #20 and migrated the port 9000 database. T3's native assessment: medium, `under_budget`, no review due. T4 started. In core, `createCartWorkflow` has its own `validate` hook and takes items, so it is checked as well.
+- L17 (2026-12-27) — T4 built by one writer, test-first (RED: unit suite, 22 HTTP cases). GREEN: unit 97, `cart-availability` 25, and `checkout-guards` 12, `culqi-checkout` 24, `cart-receipt` 25, `shipping-routes` 13, `payment-report` 7, `catalog-routes` 17, `seed-setup` 6, `seed-shipping` 7. Fixtures that sold variants with `manage_inventory` off now have stock. Two orders for the last unit: one order, one charge, and the loser is never charged. Where core answers first, without our codes: ADR 0007, decision 5. The Apple seed test now proves barriers 1 and 2 apart. Risk: item 3 (cart routes refuse what they accepted), item 4 (check before the charge).

@@ -241,7 +241,7 @@ medusaIntegrationTestRunner({
         }
       })
 
-      it("rejects an Apple variant in the cart: no price (barrier 2)", async () => {
+      it("rejects an Apple variant in the cart: unavailable (barrier 1), no price (barrier 2)", async () => {
         const container = getContainer()
         const query = container.resolve(ContainerRegistrationKeys.QUERY)
         const setup = await seedAll(container)
@@ -253,24 +253,39 @@ medusaIntegrationTestRunner({
           })
         ).data
         const headers = { "x-publishable-api-key": token }
+        const variants = await variantRows(container)
+        const appleVariant = variants.find((variant) =>
+          APPLE_SLUGS.includes(variant.product?.handle as string),
+        )
         const cart = await api.post(
           "/store/carts",
           { region_id: setup.regionId },
           { headers },
         )
-        const variants = await variantRows(container)
-        const appleVariant = variants.find((variant) =>
-          APPLE_SLUGS.includes(variant.product?.handle as string),
-        )
+        const item = { variant_id: appleVariant?.id, quantity: 1 }
 
-        const response = await api
+        // Barrier 1: the availability rule.
+        const added = await api
+          .post(`/store/carts/${cart.data.cart.id}/line-items`, item, {
+            headers,
+          })
+          .catch((error) => error.response)
+        expect(added.status).toBe(400)
+        expect(added.data.code).toBe("variant_unavailable")
+
+        // Barrier 2: a new cart is priced before that rule runs.
+        const created = await api
           .post(
-            `/store/carts/${cart.data.cart.id}/line-items`,
-            { variant_id: appleVariant?.id, quantity: 1 },
+            "/store/carts",
+            { region_id: setup.regionId, items: [item] },
             { headers },
           )
           .catch((error) => error.response)
-        expect(response.status).toBe(400)
+        expect(created.status).toBe(400)
+        expect(created.data).toMatchObject({
+          type: "invalid_data",
+          message: expect.stringContaining("price"),
+        })
       })
 
       it("creates one inventory level per variant at Almacén Lima, at 0", async () => {

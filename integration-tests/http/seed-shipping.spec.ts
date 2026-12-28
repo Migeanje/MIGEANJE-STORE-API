@@ -9,6 +9,7 @@ import { UBIGEO_SHIPPING_MODULE } from "../../src/modules/ubigeo-shipping"
 import { snapshot } from "../../src/scripts/seed/__tests__/support"
 import { graphRows } from "../../src/scripts/seed/query"
 import { seedSetup } from "../../src/scripts/seed/setup"
+import { stockVariant } from "../support/checkout"
 
 jest.setTimeout(180 * 1000)
 
@@ -235,7 +236,7 @@ medusaIntegrationTestRunner({
                   {
                     title: "Único",
                     options: { Modelo: "Único" },
-                    manage_inventory: false,
+                    manage_inventory: true,
                     prices: [{ amount: 249.9, currency_code: "pen" }],
                   },
                 ],
@@ -245,6 +246,12 @@ medusaIntegrationTestRunner({
             ],
           },
         })
+
+        await stockVariant(
+          container,
+          product.variants[0].id,
+          setup.stockLocationId,
+        )
 
         const optionNamesFor = async (province: string) => {
           const created = await api.post(
