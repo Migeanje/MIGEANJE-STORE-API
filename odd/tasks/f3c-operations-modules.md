@@ -111,6 +111,8 @@
 - P18 — Malformed JSON answers the parser's message, which can quote what the sender typed back to the sender. Same as core's routes.
 - P19 — For the lawyer (F5): whether the copy must carry the official definitions of reclamo and queja and the INDECOPI footnote. The verifier recalled them from memory; not checked against the regulation.
 - P20 — Never run `db:rollback` on a database with sheets: the migration's `down` drops the book.
+- P22 — Procurement, accepted limits of T6a: two orders for one variant handled at the same instant can get the quantity wrong (M38); variants that share an inventory item could each count the same shortfall (the catalog has none); goods already bought for a canceled order are not counted as coming, so a new order may buy again (the owner is alerted); an order without a sales channel gets no items.
+- P23 — The seed finds the demo supplier by name: renaming it makes the next seed create another one. Replace the demo supplier with real ones instead (T6b's admin).
 - P21 — An answer already emailed cannot be emailed again with the same text; if the consumer says it never arrived, the owner must word it differently, which adds a second answer. A resend that waits more than 30 s answers `pending` and alerts, although the first send may still succeed.
 
 ## Log
@@ -154,3 +156,4 @@
 - L26 (2026-12-28) — T5 recheck of the two fixes by the same verifier: PASS. Five resends at once and three answers at once end with one email each; later resends are not swallowed; a failed answer posted again is sent. The rest → P21.
 - L27 (2026-12-28) — PR #22 merged (ffa3ea7); the complaints branch was rebased onto main with no content change, and PR #23 opened. T6 mapped (Engram #879) and split in two pull requests; T6a starts locally while #23 waits.
 - L28 (2026-12-28) — T6a W1 done and read by the parent: five models in one migration, three links, offer choice, shortfall sharing, idempotent item creation and cancel. Unit 17, module and links 22, lint and typecheck clean; RED observed for the three suites. The generated writes of suppliers and offers are blocked. PR #23: CI green (11 min 30 s), waiting for the owner's merge.
+- L29 (2026-12-28) — T6a W2 and W3 built in parallel; both writers were cut by a usage limit and resumed where they stopped. The parent read all of it. RED observed for the unit suites and five HTTP suites; `procurement-orders` was written after its code. GREEN: unit 693 and 218, `procurement-orders` 15, `order-views` 10, `order-status` 10, `catalog-routes` 18, `cart-availability` 31, `shipping-routes` 14, `seed-demo` 18, `seed-all` 10, lint and typecheck clean. No seed check is skipped for a missing module any more.

@@ -32,7 +32,7 @@ stateDiagram-v2
 
 | From | To | Trigger | Guard | Order status |
 |---|---|---|---|---|
-| — | `pending` | `completeCartWorkflow` places the order (`order.placed`); a subscriber runs `createProcurementItemsWorkflow` | The line's variant has a shortfall at the store location (ADR 0007, point 8). One item per order line; a retried event creates nothing new | `en_importacion` from the order's `created_at` |
+| — | `pending` | `completeCartWorkflow` places the order (`order.placed`); a subscriber runs `createProcurementItemsWorkflow` | The line's variant has a shortfall at the store location (ADR 0007, point 8). One item per order line; a retried event creates nothing new and only repairs a missing order link. A short line without an eligible offer gets no item, and the owner is alerted | `en_importacion` from the order's `created_at` |
 | `pending` | `purchased` | The owner records a supplier purchase that includes the item (`recordSupplierPurchaseWorkflow`) | The supplier is allowed by the current regime. The purchase has its comprobante reference, its totals and, when its currency is not PEN, an FX snapshot | Stays `en_importacion` |
 | `purchased` | `in_transit` | The owner records the dispatch (`recordDispatchWorkflow`) | — | Stays `en_importacion` |
 | `purchased`, `in_transit` | `received` | The owner records the reception (`receiveProcurementItemsWorkflow`) | The whole quantity arrived. A partial delivery leaves the item where it is | `preparando` once every item that is not canceled is received and a fulfillment that is not canceled exists; otherwise stays `en_importacion` |
@@ -60,7 +60,7 @@ A `received` item never changes again. Canceling its order releases the goods as
 | `in_transit` | Records `dispatched_at` and the supplier's tracking reference. Emits `procurement-item.dispatched` |
 | `received` | Records `received_at`. Adds the quantity to `stocked_quantity` at the store location and removes it from `incoming_quantity`, so the order's fulfillment finds the stock. Emits `procurement-item.received` |
 | Purchase failed | Unlinks the item from the failed purchase, which keeps `failed_at`. Removes the quantity from `incoming_quantity`. A refund or credit note from the supplier is recorded on that purchase. Emits `procurement-item.purchase-failed` |
-| `canceled` | Records `canceled_at` and `cancel_reason` (`order_canceled`). Emits `procurement-item.canceled`. When the item was already bought, the goods still arrive: the owner records their arrival on the supplier purchase, they become stock, and the item stays `canceled` |
+| `canceled` | Records `canceled_at` and `cancel_reason` (`order_canceled`). Emits `procurement-item.canceled`. When the item was already bought, the goods still arrive: the owner records their arrival on the supplier purchase, they become stock, and the item stays `canceled`. The owner is alerted that they are coming |
 
 - `order.placed` and `order.canceled` are Medusa events ([Events reference](https://docs.medusajs.com/resources/references/events)). The `procurement-item.*` events are this module's own. The notifications work decides which of them email the customer, apart from the overdue email above.
 - Order emails read the order status projection, so they never disagree with tracking.

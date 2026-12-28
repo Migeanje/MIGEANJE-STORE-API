@@ -244,6 +244,50 @@ describe("buildOrderView (ADR 0003 over core-flows statuses)", () => {
   })
 })
 
+describe("buildOrderView with procurement items", () => {
+  const pending = { status: "pending" as const, received_at: null }
+  const received = { status: "received" as const, received_at: T(5) }
+  const canceled = { status: "canceled" as const, received_at: null }
+
+  it("shows en_importacion while an item is not received", () => {
+    const view = buildOrderView(
+      order({
+        procurement_items: [pending, received],
+        fulfillments: [fulfillment()],
+      }),
+    )
+    expect(view?.status).toEqual("en_importacion")
+    expect(view?.timeline[1]).toEqual({ status: "en_importacion", at: T(1) })
+  })
+
+  it("reaches preparando once every live item is received", () => {
+    const view = buildOrderView(
+      order({
+        procurement_items: [received, canceled],
+        fulfillments: [fulfillment()],
+      }),
+    )
+    expect(view?.status).toEqual("preparando")
+    expect(view?.timeline.find((s) => s.status === "preparando")?.at).toEqual(
+      T(5),
+    )
+  })
+
+  it("is unchanged by no items, canceled items only or a null entry", () => {
+    const plain = JSON.stringify(buildOrderView(order()))
+    for (const procurement_items of [[], [canceled], [null]]) {
+      expect(
+        JSON.stringify(buildOrderView(order({ procurement_items }))),
+      ).toEqual(plain)
+    }
+  })
+
+  it("never puts the items in the view", () => {
+    const view = buildOrderView(order({ procurement_items: [pending] }))
+    expect(view).not.toHaveProperty("procurement_items")
+  })
+})
+
 describe("ORDER_VIEW_FIELDS", () => {
   it("asks for what the core-flows statuses and the projection read", () => {
     expect(ORDER_VIEW_FIELDS).toEqual(
@@ -264,6 +308,8 @@ describe("ORDER_VIEW_FIELDS", () => {
         "fulfillments.delivered_at",
         "fulfillments.canceled_at",
         "items.detail.*",
+        "procurement_items.status",
+        "procurement_items.received_at",
       ]),
     )
   })

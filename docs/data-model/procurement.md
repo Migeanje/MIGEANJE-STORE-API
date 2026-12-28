@@ -201,5 +201,4 @@ Inventory moves (`incoming_quantity`, `stocked_quantity`) belong to the workflow
 - Accountant question: which purchase comprobantes count for the Nuevo RUS cap, and whether a supplier credit note reduces the month's purchases (ADR 0008).
 - Proposed: restock requests are kept until notified. Retention afterwards is not decided; the privacy policy and the ANPD registration cover the email (R10).
 - F3 spike: whether Medusa uses `incoming_quantity` in its own stock checks (state machine).
-- F3 spike: the linkable key for orders.
 - F3 spike: whether a fulfillment can be created while `stocked_quantity` is below the reserved quantity (state machine).
