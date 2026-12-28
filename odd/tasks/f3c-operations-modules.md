@@ -20,7 +20,20 @@
   8. Immutability: the generated create, update, delete, softDelete and restore methods of sheets, answers and counters throw. Only the lifecycle columns change. No deletion anywhere: at least 2 years.
   9. Alerts with `sendAdminAlert`: one per new sheet; one daily message at 08:00 Lima with the sheets at 5 and 2 business days left, due today and overdue. The 5 and 2 day lines go out only on weekdays, so a weekend does not repeat them; overdue goes out every day. Number, kind and dates only, never personal data.
   10. Provider identity from `BUSINESS_LEGAL_NAME`, `BUSINESS_RUC`, `BUSINESS_ADDRESS`; trade name "Migeanje Store". Production refuses to boot without them or with an invalid RUC; elsewhere they may be missing and are stored as null.
-- S3 — "Módulo procurement (tipos de proveedor de #28, política de compra por proveedor, costo puesto con foto del tipo de cambio), el chequeo de disponibilidad en src/workflows/hooks/complete-cart-validate.ts, el seam procurementItems de projectOrderStatus y los pasos 25–26 del seed."
+- S3 — "Módulo procurement (tipos de proveedor de #28, política de compra por proveedor, costo puesto con foto del tipo de cambio), el chequeo de disponibilidad en src/workflows/hooks/complete-cart-validate.ts, el seam procurementItems de projectOrderStatus y los pasos 25–26 del seed." Data, checks and rules in `docs/data-model/procurement.md`; lifecycle in `docs/state-machines/procurement-item.md`; MVP column of ADR 0009 (M36–M39, M41's purchase records). The availability check at completion is done (S11). Two pull requests:
+  - **S3a, selling on order:**
+    1. The module with every model of the data model in one migration, its links, and the regime gate (`marketplaceSuppliers`) as a module option.
+    2. Row 4 of ADR 0007: a variant without stock, with `allow_backorder` and an eligible offer, is `backorder`, at most 2 per line, with the offer's lead time. Eligible: the first active offer by `priority`, then shorter `lead_time_max_days`, then older, from an active supplier that the regime allows. One function serves the route, the cart hooks and item creation.
+    3. `delivery-estimate` adds the lead time of the backorder lines: the largest minimum and the largest maximum.
+    4. `order.placed` creates one `pending` item per order line for `min(line quantity, remaining shortfall)`; shortfall = reserved − stocked − open item quantity at the store location, shared out across the lines of the same variant. A repeated event creates nothing new, and a canceled order gets none. A shortfall without an eligible offer alerts the owner. `order.canceled` cancels the items not received. No per-variant lock (M38).
+    5. `projectOrderStatus` receives the real items in every order view: `en_importacion` until they are received (ADR 0003).
+    6. Seed steps 25 and 26 and the two checks that were skipped.
+  - **S3b, buying:**
+    7. Admin API: suppliers, offers, the purchase queue, purchases, later costs, failed purchase, dispatch, reception, arrival after a cancel, supplier credit.
+    8. Landed unit cost in soles: price plus its share of freight, duties and importer fee, split by goods cost over `goods_total`, with the purchase's FX snapshot, which is never rewritten.
+    9. Stock: a purchase adds to `incoming_quantity`; a reception moves it to `stocked_quantity`.
+    10. "Avísame": `POST /store/restock-requests` `{ variant_id, email }` for `unavailable` variants only, 10 per hour and IP (M37); the same answer whether the email was there or not; demand per variant in the admin. No email is sent yet.
+  - Not built: the per-variant lock, the restock email, the cap (S5), the screens (S6), and the `procurement-deadlines` job with its overdue email: its columns exist; ask the owner before closing S3b.
 - S4 — "sunat-billing con el adaptador manual (boletas emitidas en SEE-SOL y registradas en el admin)."
 - S5 — "Widget "Tope NRUS" en el admin + alerta al 80% + validación de régimen al arrancar (M40)."
 - S6 — "Extensiones del admin: cola de compras, specs por categoría, review del experto y respuestas a reclamos."
@@ -68,7 +81,9 @@
   - [x] T5a: module core, numbering, immutability, provider configuration (S2.1, 6, 8, 10). First.
   - [x] T5b: filing, constancia and copy (S2.2–5).
   - [x] T5c: admin API, answers and alerts (S2.7, 9).
-- [ ] T6 — S3. Procurement module.
+- [ ] T6 — S3. Procurement module, delegated writers, then an independent verifier per pull request:
+  - T6a: S3a, branch `feat/f3c-procurement-sell`. W1: module, offers and item creation. Then W2 (availability, estimate, seed) and W3 (order events and views) in parallel.
+  - T6b: S3b, its own branch after T6a merges.
 - [ ] T7 — S4. Manual billing adapter.
 - [ ] T8 — S5. Nuevo RUS cap and boot check.
 - [ ] T9 — S6. Admin extensions.
@@ -137,3 +152,4 @@
 - L24 (2026-12-28) — Live on port 9001 with an isolated Redis: filed 000000001-2026 (201), the same submission again (200, same number), constancia 200 and 404 with a wrong token. Then Redis was shut down: two more filings answered 201 in 0.6 and 1.1 s with the next numbers. `/admin/complaints` without a session: 401.
 - L25 (2026-12-28) — T5, independent verifier: numbering (200 at once, 1 to 200), due dates (every hour of 2026–2030), immutability, privacy and alerts PASS. Two defects, both from double clicks in the admin: two resends sent two copies, and one answer posted twice was stored and emailed twice, for ever. Fixed test-first (3 tests RED, then GREEN). A first version of the copy fix compared attempt numbers and still failed its test; it now asks whether a send ended after the request arrived. Module 104, `complaints-admin` 12, `complaints-store` 9. The rest → P16–P20.
 - L26 (2026-12-28) — T5 recheck of the two fixes by the same verifier: PASS. Five resends at once and three answers at once end with one email each; later resends are not swallowed; a failed answer posted again is sent. The rest → P21.
+- L27 (2026-12-28) — PR #22 merged (ffa3ea7); the complaints branch was rebased onto main with no content change, and PR #23 opened. T6 mapped (Engram #879) and split in two pull requests; T6a starts locally while #23 waits.
