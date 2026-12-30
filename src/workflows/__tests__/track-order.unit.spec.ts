@@ -56,6 +56,7 @@ describe("toTrackedOrder (ADR 0002, decision 4)", () => {
           quantity: 2,
           unit_price: 50,
           thumbnail: "https://example.com/t.png",
+          availability: null,
         },
       ],
       totals: {
@@ -64,6 +65,16 @@ describe("toTrackedOrder (ADR 0002, decision 4)", () => {
         tax_total: 23,
         shipping_total: 10,
         discount_total: 0,
+      },
+      delivery_estimate: null,
+      shipping: null,
+      receipt: null,
+      buyer: {
+        recipient: null,
+        street: "le…",
+        distrito: null,
+        provincia: null,
+        departamento: null,
       },
     })
   })

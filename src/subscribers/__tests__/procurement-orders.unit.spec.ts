@@ -19,6 +19,11 @@ jest.mock("../../workflows/procurement/cancel-procurement-items", () => ({
   cancelProcurementItemsWorkflow: () => ({ run: mockCancel }),
 }))
 
+const mockFreeze = jest.fn()
+jest.mock("../../workflows/shipping/freeze-delivery-estimate", () => ({
+  freezeDeliveryEstimateWorkflow: () => ({ run: mockFreeze }),
+}))
+
 const graph = jest.fn()
 const container = { resolve: () => ({ graph }) } as never
 const args = { event: { data: { id: "order_1" } }, container } as never
@@ -34,6 +39,9 @@ beforeEach(() => {
       unserved_lines: 0,
       missing_holiday_years: [],
     },
+  })
+  mockFreeze.mockReset().mockResolvedValue({
+    result: { order_number: NUMBER, missing_holiday_years: [] },
   })
   mockCancel.mockReset().mockResolvedValue({
     result: { order_number: NUMBER, goods_coming: 0 },
@@ -124,6 +132,81 @@ describe("order.placed subscriber for procurement", () => {
     mockSend.mockRejectedValue(new Error("Telegram answered 500"))
 
     await expect(placed(args)).rejects.toThrow("Telegram answered 500")
+  })
+})
+
+describe("order.placed subscriber, delivery estimate (S13.6, S13.7)", () => {
+  it("freezes it after the items and their alerts", async () => {
+    const steps: string[] = []
+    mockCreate.mockImplementation(async () => {
+      steps.push("items")
+      return {
+        result: {
+          order_number: NUMBER,
+          unserved_lines: 1,
+          missing_holiday_years: [],
+        },
+      }
+    })
+    mockSend.mockImplementation(async () => {
+      steps.push("alert")
+    })
+    mockFreeze.mockImplementation(async () => {
+      steps.push("estimate")
+      return {
+        result: { order_number: NUMBER, missing_holiday_years: [] },
+      }
+    })
+
+    await placed(args)
+
+    expect(steps).toEqual(["items", "alert", "estimate"])
+    expect(mockFreeze).toHaveBeenCalledWith({ input: { order_id: "order_1" } })
+    expect(mockOnce).not.toHaveBeenCalled()
+  })
+
+  it("alerts once, without throwing, for a year without holidays", async () => {
+    mockFreeze.mockResolvedValue({
+      result: { order_number: NUMBER, missing_holiday_years: ["2029"] },
+    })
+
+    await placed(args)
+
+    expect(mockOnce).toHaveBeenCalledTimes(1)
+    expect(mockOnce).toHaveBeenCalledWith(
+      container,
+      "delivery-estimate-holidays:order_1",
+      expect.stringContaining(`Pedido ${NUMBER}`),
+    )
+  })
+
+  it("alerts and throws when it cannot be stored", async () => {
+    mockCreate.mockResolvedValue({
+      result: {
+        order_number: NUMBER,
+        unserved_lines: 1,
+        missing_holiday_years: [],
+      },
+    })
+    mockFreeze.mockRejectedValue(new Error("database down"))
+
+    await expect(placed(args)).rejects.toThrow("database down")
+
+    expect(mockSend).toHaveBeenCalledTimes(1)
+    expect(mockOnce).toHaveBeenCalledTimes(1)
+    expect(mockOnce).toHaveBeenCalledWith(
+      container,
+      "delivery-estimate-failed:order_1",
+      expect.stringContaining(`Pedido ${NUMBER}`),
+    )
+  })
+
+  it("is left for the redelivery when the items fail", async () => {
+    mockCreate.mockRejectedValue(new Error("database down"))
+
+    await expect(placed(args)).rejects.toThrow("database down")
+
+    expect(mockFreeze).not.toHaveBeenCalled()
   })
 })
 

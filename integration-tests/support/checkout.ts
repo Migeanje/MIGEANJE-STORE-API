@@ -310,7 +310,10 @@ export const checkoutDriver = (api: Api, store: () => CheckoutStore) => {
     start: async (
       email = "buyer@example.com",
       data?: Record<string, unknown>,
-      { receipt = true } = {},
+      {
+        receipt = true,
+        address = {},
+      }: { receipt?: boolean; address?: Record<string, string> } = {},
     ): Promise<Checkout> => {
       const { cart } = await ok(
         api.post(
@@ -333,6 +336,7 @@ export const checkoutDriver = (api: Api, store: () => CheckoutStore) => {
               address_1: "Av. Arequipa 100",
               city: "Lima",
               country_code: "pe",
+              ...address,
             },
           },
           options(),

@@ -31,3 +31,9 @@ export const writeCancelFailedAlert = (order: string): string =>
 
 export const writeMissingHolidaysAlert = (years: string[]): string =>
   `Faltan los feriados de ${years.join(" y ")} en el calendario: la fecha esperada de algunas compras puede salir antes de tiempo. Cárgalos.`
+
+export const writeNoEstimateAlert = (order: string, years: string[]): string =>
+  `Pedido ${order}: quedó sin fecha de entrega prometida porque faltan los feriados de ${years.join(" y ")} en el calendario. Cárgalos y confirma la fecha con el cliente.`
+
+export const writeEstimateFailedAlert = (order: string): string =>
+  `Pedido ${order}: falló el registro de su fecha de entrega prometida. Si el reintento tampoco funciona, confirma la fecha con el cliente.`

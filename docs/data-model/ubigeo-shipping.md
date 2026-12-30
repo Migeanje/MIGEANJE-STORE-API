@@ -82,7 +82,7 @@ Links use `defineLink` ([Module links](https://docs.medusajs.com/learn/fundament
 | Link | Other side | Cardinality | Options | Why |
 |---|---|---|---|---|
 | `shipping_option` ↔ `transit_time` | Fulfillment Module, shipping option | one-to-one | none | Transit belongs to the option the customer picks. A future express option gets its own row |
-| `order` ↔ `delivery_estimate` | Order Module, order | one-to-one | none | The tracking, confirmation and account order routes read it with the order |
+| `order` ↔ `delivery_estimate` | Order Module, order | one-to-one | none | The tracking and confirmation routes read it with the order |
 
 The docs show only `ProductModule.linkable.product`. The keys for shipping options and orders are not verified; F3 spike.
 
@@ -131,7 +131,7 @@ Checkout steps:
 3. A custom route returns the delivery estimate for the cart: transit of that option plus the longest backorder lead time of the cart lines. Lead times come from `variantAvailability` ([ADR 0007](../adr/0007-availability-mapping.md)); like F1, the minimum is the largest line minimum and the maximum the largest line maximum.
 4. The storefront adds the shipping method with that `option_id`.
 5. Guard: a `completeCartWorkflow.hooks.validate` handler (Engram #121) refuses the order unless `postal_code` is a known distrito, `province` equals `subdivisionOf(postal_code)`, and the shipping method's option is linked to the zone `zoneOf(postal_code)`. A client cannot pay the Lima rate for an Arequipa address.
-6. A subscriber on `order.placed` writes the `delivery_estimate` and links it to the order. Lead times must match the ones the procurement items copy at placement (ADR 0007, decision 3). Proposed: one `order.placed` workflow creates both, so neither reads the other before it exists.
+6. The `order.placed` subscriber runs `freezeDeliveryEstimateWorkflow` after the procurement items exist: zone and transit of the order's shipping option, lead time as the largest minimum and largest maximum of the items, counted from the order's `created_at`. It writes once per order (a per-order lock), links the row to the order, and writes nothing for a canceled order or an option without a transit time. A delivery year without holidays writes nothing and alerts the owner, with no retry; any other failure alerts and throws, so the event is delivered again.
 
 ### Store routes that need this module
 
@@ -142,7 +142,7 @@ Checkout steps:
 | `/libro-de-reclamaciones` | Ubigeo tree (consumer address, `ResolvedUbigeo` in the complaint) |
 | `/checkout/*` summary | Shipping options of the cart (standard), delivery estimate of the cart (custom) |
 | `/envios-y-devoluciones` | Rate table: zone name, price, transit days. No cart, so a custom route |
-| `/checkout/confirmacion/[number]`, `/pedidos/seguimiento`, `/cuenta/pedidos` | The order's `delivery_estimate` |
+| `/checkout/confirmacion/[number]`, `/pedidos/seguimiento` | The order's `delivery_estimate`, zone and departamento |
 
 Proposed custom routes: `GET /store/ubigeo` (whole tree, cacheable), `GET /store/shipping-rates`, `GET /store/carts/:id/delivery-estimate`. The contract map (T8) fixes the names. The estimate answers 500 when the `holiday` table has no dates for a delivery year, instead of a date that is too early: load the next year's holidays before December.
 
@@ -165,7 +165,7 @@ Proposed custom routes: `GET /store/ubigeo` (whole tree, cacheable), `GET /store
 - F3 spike: whether adding a shipping method checks that the option fits the address. The guard in step 5 covers it either way.
 - F3 spike: the linkable keys for shipping options and orders.
 - F3 spike: the INEI publication to load and its distrito count. Community sources say RENIEC uses different codes; F1 uses INEI.
-- F3 spike: whether the confirmation page can load before the `order.placed` subscriber finishes. If so, the order routes compute the estimate from the order's shipping method and lines (same inputs).
+- Decided (F3c): the confirmation page can load before the `order.placed` subscriber finishes; the order routes then answer a null estimate and never compute it.
 - Proposed: Medusa flat options with province geo zones. Alternatives: one option with `price_type` `calculated` and a custom fulfillment provider. Its `canCalculate(data)` and `calculatePrice(optionData, data, context)` get the cart's `shipping_address` and `items` and return `calculated_amount` and `is_calculated_price_tax_inclusive` ([Fulfillment provider](https://docs.medusajs.com/resources/references/fulfillment/provider)). Needed only when a rate depends on the distrito. Cost: the rates would live in the module as `bigNumber` plus `currency_code`, and the provider runs inside the Fulfillment Module. A module cannot resolve other modules' services ([Module isolation](https://docs.medusajs.com/learn/fundamentals/modules/isolation)); whether a provider can is not documented. F3 spike if chosen.
 - Proposed: `postal_code` carries the distrito ubigeo. Alternatives: `metadata` (no business data in metadata, Engram #18), or a link on the address (cart addresses are copied into the order, so a link would not follow). F1 never asks for Peru's 5-digit postal code.
 - Proposed: the tree lives in the database. Alternatives: a JSON file bundled with the module; no seed, but the admin and Query cannot read it.

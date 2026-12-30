@@ -1,7 +1,9 @@
 import {
   writeCancelFailedAlert,
+  writeEstimateFailedAlert,
   writeGoodsComingAlert,
   writeMissingHolidaysAlert,
+  writeNoEstimateAlert,
   writeNoOfferAlert,
   writePlacedFailedAlert,
 } from "../message"
@@ -39,6 +41,15 @@ describe("procurement owner alerts", () => {
   it("says which years miss holidays", () => {
     expect(writeMissingHolidaysAlert(["2029"])).toBe(
       "Faltan los feriados de 2029 en el calendario: la fecha esperada de algunas compras puede salir antes de tiempo. Cárgalos.",
+    )
+  })
+
+  it("says that an order has no promised delivery date", () => {
+    expect(writeNoEstimateAlert(NUMBER, ["2028", "2029"])).toBe(
+      "Pedido MG-2026-000412: quedó sin fecha de entrega prometida porque faltan los feriados de 2028 y 2029 en el calendario. Cárgalos y confirma la fecha con el cliente.",
+    )
+    expect(writeEstimateFailedAlert(NUMBER)).toBe(
+      "Pedido MG-2026-000412: falló el registro de su fecha de entrega prometida. Si el reintento tampoco funciona, confirma la fecha con el cliente.",
     )
   })
 })

@@ -128,7 +128,7 @@ F1 product fields (proposed, as in the [seed plan](seed-plan.md)):
 
 ## Orders
 
-`OrderRepository`, `PaymentGateway` and `ReconciliationLog`. The three order routes answer one **order view**: F1 `Order` without `accessToken` and `payment.chargeId` (proposed), with the status and timeline of [ADR 0003](adr/0003-order-status-projection.md), the refunds list, the delivery estimate ([ubigeo-shipping](data-model/ubigeo-shipping.md)) and the comprobante type, series and number once issued ([sunat-billing](data-model/sunat-billing.md)). Draft orders never appear (ADR 0003, decision 8).
+`OrderRepository`, `PaymentGateway` and `ReconciliationLog`. The three order routes answer the same **order view** data (see [Order view shapes](#order-view-shapes)): F1 `Order` without `accessToken` and `payment.chargeId` (proposed), with the status of [ADR 0003](adr/0003-order-status-projection.md); tracking and confirmation add the timeline, refunds, delivery estimate ([ubigeo-shipping](data-model/ubigeo-shipping.md)), receipt type and masked buyer. The comprobante series and number come once it is issued ([sunat-billing](data-model/sunat-billing.md)). Draft orders never appear (ADR 0003, decision 8).
 
 | Port.method | Medusa call | Kind | Auth | Notes |
 |---|---|---|---|---|
@@ -140,6 +140,22 @@ F1 product fields (proposed, as in the [seed plan](seed-plan.md)):
 | `PaymentGateway.charge(request)` | Covered by `PayAction` | none | — | Card data never reaches our servers (R1). `PaymentCard` stays in the mock |
 | `ReconciliationLog.record(entry)` | None | none | — | The job `culqi-reconcile-charges` writes `culqi_reconciliation` (ADR 0005, decision 15) |
 | `ReconciliationLog.findByCart(cartId)` | `GET /store/carts/:id/payment-reconciliation` | custom | guest (cart id) | Same route as `PendingPaymentLookup`. Answers whether an open record exists, with no personal data |
+
+### Order view shapes
+
+The account list answers summaries: `{ orders: [{ id, number, created_at, status, total, currency_code, item_count }], count, limit, offset }`.
+
+Tracking and confirmation answer `{ order }`. `order` is `{ id, number, created_at, currency_code, status, timeline, refunds, items: [{ id, title, product_title, variant_title, quantity, unit_price, thumbnail, availability }], totals: { total, subtotal, tax_total, shipping_total, discount_total }, delivery_estimate, shipping, receipt, buyer }`, where:
+
+| Key | Shape | Rule |
+|---|---|---|
+| `delivery_estimate` | `null \| { delivery_from, delivery_to, transit_days: { min, max }, lead_time_days: { min, max } \| null }` | The estimate frozen at `order.placed`, never recomputed |
+| `shipping` | `null \| { zone: "lima_metro" \| "callao" \| "rest_of_peru" \| null, zone_name: string \| null, departamento: string \| null }` | The frozen zone (null before the snapshot) and the departamento of the address distrito code. Null without both |
+| `receipt` | `null \| { type: "boleta" \| "factura" }` | From the receipt request of the order's cart. Never its document, name or fiscal address |
+| `buyer` | `null \| { recipient, street, distrito, provincia, departamento }`, each `string \| null` | Masked by the API: first word of the first name plus the last name's initial ("Ana P."); at most half of the street line, up to six characters, then "…". Null without a shipping address |
+| `items[].availability` | `null \| { status: "in_stock" \| "backorder", lead_time_days: { min, max } \| null }` | A line with a procurement item, whatever its status, is `backorder` with the item's lead time. Any other is `in_stock` once the estimate exists, null before |
+
+No answer carries an email, phone, document, address reference or postal code. The confirmation can answer a null `delivery_estimate` for the instant between completion and the `order.placed` subscriber. Orders placed before the snapshot existed keep null.
 
 - The port shape changes in F4: `findByNumber` becomes `track(number, email)` and `findForConfirmation(orderId)`; `findByEmail` takes no argument.
 - Account order detail keeps the F1 path: the confirmation page, opened with the cookie or the email (proposed). Alternative: `GET /store/customers/me/orders/:number` for a signed-in owner.
@@ -228,8 +244,8 @@ Paths marked "this map" are named here for the first time (proposed). The others
 | POST | `/store/carts/:id/receipt` | sunat-billing | guest (cart id) | Contact step (C1): `{ type: null, document_type: "dni" \| "ce", document_number, customer_name }`. Receipt step: `{ type: "boleta" }`, or `{ type: "factura", document_number, customer_name, fiscal_address }`. Codes: `receipt_contact_required`, `factura_not_enabled`. Answers the same body as the GET | [sunat-billing](data-model/sunat-billing.md) |
 | GET | `/store/carts/:id/receipt` | sunat-billing | guest (cart id) | `{ receipt: null \| { type, document_type, document_number, customer_name, fiscal_address } }`, to rebuild the draft. Null for a completed cart, so an old cart id does not reveal a document | This map |
 | GET | `/store/carts/:id/payment-reconciliation` | culqi | guest (cart id) | Whether the cart has an open reconciliation record | [ADR 0005](adr/0005-culqi-payments.md), decision 15; [culqi](data-model/culqi.md) |
-| POST | `/store/order-tracking` | Order-tracking application code | public, throttled | Guest tracking by number and email | ADR 0002, decisions 3–5; path from this map |
-| GET | `/store/order-confirmations/:order_id` | Order-tracking application code | guest (order id), first hour | Confirmation for the browser that paid | This map |
+| POST | `/store/order-tracking` | Order-tracking application code | public, throttled | Guest tracking by number and email. `{ order }`: see [Order view shapes](#order-view-shapes) | ADR 0002, decisions 3–5; path from this map |
+| GET | `/store/order-confirmations/:order_id` | Order-tracking application code | guest (order id), first hour | Confirmation for the browser that paid. The same `{ order }` as tracking | This map |
 | GET | `/store/customers/me/orders` | Order-tracking application code | session | Account orders, guest orders by verified email included | [ADR 0004](adr/0004-customer-auth.md), decision 6; path from this map |
 | GET, POST | `/store/customers/me/favorites` | `listFavorites`, `addFavoriteWorkflow` | session | List newest first; add `{ product_id }` | [customer favorites](data-model/customer-favorites.md) |
 | DELETE | `/store/customers/me/favorites/:product_id` | `removeFavoriteWorkflow` | session | Remove one | customer favorites |
