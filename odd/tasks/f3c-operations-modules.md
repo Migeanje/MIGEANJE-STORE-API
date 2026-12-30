@@ -70,6 +70,15 @@
   - Complete: runs after the Culqi and receipt checks and before any charge. A cart that already has its order is not checked. "The server rejects; it never lowers a quantity silently."
   - Availability comes from the same function as `GET /store/variant-availability`.
 - S12 — F4 request #868: "in development only, a way to see the link of auth.verification_requested and auth.password_reset". "Never in production: the code and token are credentials."
+- S13 — F4 request #887, part 1: "delivery_estimate frozen at order.placed", "shipping zone and departamento", "receipt type", "buyer data ALREADY MASKED by the API", "availability at purchase per item". On `POST /store/order-tracking` and `GET /store/order-confirmations/:order_id` only; the account list keeps its shape and its query. "Only adds fields." New keys of `order`:
+  1. `delivery_estimate`: null | `{ delivery_from, delivery_to, transit_days: { min, max }, lead_time_days: { min, max } | null }`, the shape of the cart route. Read from the stored `delivery_estimate`, never recomputed.
+  2. `shipping`: null | `{ zone, zone_name, departamento }`. The zone is the frozen one, or null before the snapshot; `departamento` comes from the shipping address distrito code.
+  3. `receipt`: null | `{ type }`, from the receipt request of the order's cart. Never the document, the name or the fiscal address. Series and number come with S4.
+  4. `buyer`: null | `{ recipient, street, distrito, provincia, departamento }`, masked with F1's rules: "Ana P."; at most half of the street line, up to six characters, then "…". No email, phone, document, address reference or postal code, and no key named `email`, `address` or `customer_id`.
+  5. `items[].availability`: null | `{ status: "in_stock"|"backorder", lead_time_days: { min, max } | null }`. A line with a procurement item, whatever its status, is `backorder` with the lead time the item copied; any other line is `in_stock` once the snapshot exists, and null before.
+  6. The snapshot is written once, on `order.placed`, after the procurement items: zone and transit of the order's shipping option, lead time = largest minimum and largest maximum of the order's items, counted from the order's `created_at`. A repeated event, also twice at once, never writes a second one nor changes the first. A canceled order, or one without a shipping option that has a transit time, gets none.
+  7. A delivery year without holidays: no snapshot (the date would be too early) and one alert to the owner; not retried. Any other failure alerts the owner and throws, so the event is delivered again; it never blocks the procurement items or their alerts.
+  - The event runs after completion, so for an instant the confirmation can answer null in 1 and 5. Orders placed before this slice keep null (assumption: no backfill, there are no production orders).
 
 ## Tasks
 
@@ -83,8 +92,12 @@
   - [x] T5b: filing, constancia and copy (S2.2–5).
   - [x] T5c: admin API, answers and alerts (S2.7, 9).
 - [ ] T6 — S3. Procurement module, delegated writers, then an independent verifier per pull request:
-  - T6a: S3a, branch `feat/f3c-procurement-sell`. W1: module, offers and item creation. Then W2 (availability, estimate, seed) and W3 (order events and views) in parallel.
-  - T6b: S3b, its own branch after T6a merges.
+  - [x] T6a: S3a, branch `feat/f3c-procurement-sell`. W1: module, offers and item creation. Then W2 (availability, estimate, seed) and W3 (order events and views) in parallel. Merged: PR #24, ad50df7 (closing summary of part 1: Engram #893).
+  - [ ] T6b: S3b, after T11, T12 and T13 (L33).
+- [ ] T11 — S13. Order view for F4, branch `feat/f3c-order-view`. Route: one delegated writer, then an independent verifier (masked personal data).
+- [ ] T12 — F4 request #883. Settle a payment that stays unknown with no charge. Independent verifier.
+- [ ] T13 — Customer emails (L34, Engram #912): the shared base, then purchase confirmation, order being imported, shipped, delivered, and canceled or refunded. T12 adds payment pending and settled, T6b the restock email, T7 the boleta email.
+- [ ] T14 — Split the CI into parallel jobs, after T6b.
 - [ ] T7 — S4. Manual billing adapter.
 - [ ] T8 — S5. Nuevo RUS cap and boot check.
 - [ ] T9 — S6. Admin extensions.
@@ -117,6 +130,8 @@
 - P24 — The `pending` item of an order that the owner already served from stock added by hand stays in the purchase list, although it no longer hides later needs. T6b's queue must show it as no longer needed. A variant deleted, or with `manage_inventory` turned off, between the order and the event gets no item and no alert.
 - P25 — Selling on order, open until S3b: an item is created only when its order is placed, so some orders of events leave an order without one and without an alert. Reproduced: place A (2), add 2 units by hand, place C (2), ship A from them; C waits and nothing is in the list. Same class: A takes the stock, B is on order, and B is shipped first from A's units. S3b's live count of uncovered units closes both. Low: a redelivery can say that a line has no supplier when another order took its stock meanwhile.
 - P21 — An answer already emailed cannot be emailed again with the same text; if the consumer says it never arrived, the owner must word it differently, which adds a second answer. A resend that waits more than 30 s answers `pending` and alerts, although the first send may still succeed.
+- P26 — An order canceled in the instant between the freeze's read and its write still gets a delivery estimate, so a canceled order can show a date. Low; the status says "cancelado".
+- P27 — A short line without an eligible offer reads `in_stock` in the order views once the snapshot exists: nothing records it as bought. The owner is alerted of the line.
 
 ## Log
 
@@ -163,3 +178,7 @@
 - L30 (2026-12-28) — T6a, independent verifier: availability, estimate, views and seed PASS; item creation FAIL. D1 (high): the pending item of an order served by hand kept counting, so the next order was never bought, silently. D2 (high): when the first delivery failed half way, the redelivery did not say that a line had no supplier. D3 (low): the item of a removed offer was not counted, so the store bought too much. Fixed test-first (3 HTTP cases RED, plus one guard for goods already bought). The count now reads the reservations of each order line; `openQuantityByOffer` was removed. `procurement-orders` 19 of 19 (run in two parts, because the laptop ran out of memory), unit 53, lint and typecheck clean.
 - L31 (2026-12-28) — T6a recheck by the same verifier: D1 as reported, D2 and D3 PASS; one more order of events still hides a purchase (P25, reproduced). Not patched with another event: the correction round of this slice is spent, and the robust answer is a live count in the purchase queue, now required in S3b item 7. Nothing is sold in production before that.
 - L32 (2026-12-28) — PR #23 merged (77237c1); T6a rebased onto main with no content change.
+- L33 (2026-12-30) — F3c part 2 starts (Engram #894, #902). Owner's order: "1. #887 parte 1: datos del pedido para F4. 2. #883: pago sin confirmar y sin cobro. 3. Correos de pedido: confirmación de compra y aviso de envío. Aprobado: hacelos en F3c. 4. Compras, parte 2, con el conteo en vivo de lo que falta cubrir y su aviso diario (P25), y "Avísame". Antes de cerrarla, preguntame por el correo de compra atrasada. 5. Dividir el CI en trabajos paralelos. 6. Boletas manuales, tope NRUS con alerta al 80% y pantallas del admin. Si el contexto se llena, cerrá después de la 5 y dejá lista la parte 3." `medusa_f3c` migrated and seeded with reference, setup and catalog; `seed-check` passes for those layers. The demo layer still waits for `SEED_DEMO_PASSWORD`.
+- L34 (2026-12-30) — The orchestrator reports that the owner approved a full catalog of customer emails (Engram #912): React Email templates, a log of what was sent, "exactly-one email per event per order (idempotent, retry-safe), dev prints to console". Owner alerts stay on Telegram. It widens T13 and adds emails to T12, T6b and T7. Design note: the Notification Module already stores each email with a unique `idempotency_key`, so it is the log; no new table.
+- L35 (2026-12-30) — T11 built by one writer, test-first (RED: four unit suites and the 5 cases of `order-detail`). GREEN: unit 1397, `order-detail` 5, `order-views` 10, `order-guards` 13, `order-status` 10, `shipping-routes` 14, `procurement-orders` 19, lint and typecheck clean. Leave `TELEGRAM_API_URL` unset in the HTTP suites: setting it registers the real provider, so a closed port adds a failure alert to every awaited alert. It is only for a development server. Risk: item 2 (public routes answer masked buyer data) and item 4 (order event).
+- L36 (2026-12-30) — T11, independent verifier: S13.1–7 PASS; no listed field leaks through `fields=` or odd inputs, and the failures all answer the same 404. Fixed test-first (3 unit tests RED): an undelivered no-offer alert left the order without its estimate; that alert repeated on each redelivery; an email typed as a first name was shown. Added a test with two lead times. The rest → P26, P27. Incident: `pnpm` run in a scratch copy with a junction to `node_modules` repointed this worktree's dependencies to the scratch folder; `pnpm install --frozen-lockfile` restored them. Never run pnpm through such a junction.

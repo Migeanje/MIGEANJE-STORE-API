@@ -3,7 +3,11 @@ import {
   ContainerRegistrationKeys,
   MedusaError,
 } from "@medusajs/framework/utils"
-import { buildOrderView } from "../../../../lib/order-view"
+import {
+  ORDER_DETAIL_FIELDS,
+  type OrderDetailRecord,
+  readOrderDetail,
+} from "../../../../lib/order-detail"
 import { ORDER_NOT_FOUND_MESSAGE } from "../../../middleware-routes/order-guards"
 import { findConfirmedOrder } from "./confirmation-lookup"
 import { CONFIRMATION_COOKIE } from "./credential"
@@ -14,7 +18,8 @@ import { CONFIRMATION_COOKIE } from "./credential"
  * after `created_at`. A wrong or missing cookie, an expired window, a draft
  * and an unknown id are the same 404, so the route never says which one it was.
  * The credential is checked before the heavy order query (see
- * `findConfirmedOrder`). The view carries no email or address.
+ * `findConfirmedOrder`). The detail carries no email and only a masked
+ * address.
  */
 export const GET = async (req: MedusaRequest, res: MedusaResponse) => {
   const notFound = () =>
@@ -24,8 +29,17 @@ export const GET = async (req: MedusaRequest, res: MedusaResponse) => {
     CONFIRMATION_COOKIE
   ]
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
-  const record = await findConfirmedOrder(query, req.params.order_id, cookie)
-  const view = record ? buildOrderView(record) : null
+  const record = await findConfirmedOrder(
+    query,
+    req.params.order_id,
+    cookie,
+    new Date(),
+    ORDER_DETAIL_FIELDS,
+  )
+  // Loaded with `ORDER_DETAIL_FIELDS`, so it is the detail record.
+  const view = record
+    ? await readOrderDetail(req.scope, record as OrderDetailRecord)
+    : null
   if (!view) {
     throw notFound()
   }

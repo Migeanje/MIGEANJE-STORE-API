@@ -31,13 +31,14 @@ export const CREDENTIAL_FIELDS = [
  * first: a missing cookie or one whose id part is not `:order_id` costs no
  * database read. A light read (`CREDENTIAL_FIELDS`) then verifies the exact
  * `<number>.<id>` credential and the one-hour window, and only after that
- * passes is the full view loaded.
+ * passes are the caller's `fields` loaded.
  */
 export const findConfirmedOrder = async (
   query: ConfirmationQuery,
   orderId: string,
   cookie: unknown,
   now: Date = new Date(),
+  fields: string[] = ORDER_VIEW_FIELDS,
 ): Promise<OrderViewRecord | undefined> => {
   if (typeof cookie !== "string" || !cookie.endsWith(`.${orderId}`)) {
     return undefined
@@ -73,7 +74,7 @@ export const findConfirmedOrder = async (
     data: [full],
   } = await query.graph({
     entity: "order",
-    fields: ORDER_VIEW_FIELDS,
+    fields,
     filters: { id: orderId },
   })
   return full as unknown as OrderViewRecord | undefined
