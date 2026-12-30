@@ -108,7 +108,8 @@ Double-charge protection is not negotiable: it is MVP without a vote.
 - **MVP.** A daily job at 09:00 Lima lists the Culqi charges of the last 48 hours that carry `metadata.medusa_session_id`. It classifies each one as `matched`, `duplicate`, `orphan` or `unresolved` (ADR 0005 decision 15, steps 2–3) and sends the report to the Telegram `#pagos` channel. It refunds nothing.
   - Without automatic refunds there is nothing to fence or lease: no watermark, cursor, request budget, lease lock or unique record before refunding.
   - The owner refunds `duplicate` and `orphan` charges by hand. An orphan charge has no Medusa order, so its refund is made in the CulqiPanel.
-- **Cost accepted.** A retry more than 20 minutes after a lost response charges again (ADR 0005 decision 8). The first charge is refunded by hand within about a day instead of about 45 minutes. The storefront keeps showing "No vuelvas a pagar" while the session's `charge_status` is `unknown`.
+- **Built in F3c.** A job every 5 minutes that only settles a session left `unknown` with no charge at Culqi, 15 minutes or more after the attempt: it deletes the session and emails the customer (ADR 0005, F3c amendment). It never charges or refunds. Everything else of the automated job stays deferred: automatic refunds, `culqi_reconciliation`, its watermark, leases and retries.
+- **Cost accepted.** A retry more than 20 minutes after a lost response charges again (ADR 0005 decision 8). The first charge is refunded by hand within about a day instead of about 45 minutes. The storefront keeps showing "No vuelvas a pagar" while the session's `charge_status` is `unknown`; without a charge the settlement job ends that.
 - **Trigger**, whichever comes first:
   - 20 or more orders per day for 7 days in a row;
   - 3 or more `duplicate` or `orphan` charges in one calendar month.

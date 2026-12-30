@@ -27,6 +27,18 @@ Built and tested against a simulated Culqi server that follows the official API.
 | 11, 12 | Refunds of one charge run one at a time. A waiting one works on fresh records. A refund that arrives with a copy lacking a recent one is refused for 10 seconds. `cancelPayment` (the compensation of a failed completion) never is; canceling a paid order goes through `refundPayment`, so it can be refused too | Medusa hands each request its own copy of the payment data and saves whole copies |
 | 11 | The reason is always `solicitud_comprador` | The refund reason does not reach the provider (S7) |
 
+## Amendments from F3c (2026-12-30)
+
+A payment whose answer was lost, with no charge at Culqi, kept the cart blocked until it changed or the owner acted by hand. A job now settles it. It never charges and never refunds. Where this section and the decisions below differ, this section wins.
+
+| Decision | What changed | Why |
+|---|---|---|
+| 14 | An `unknown` session no longer waits for the automated job of decision 15. The job `settle-unknown-payments` runs every 5 minutes over the Culqi sessions of the last 30 days whose cart has no order, under the cart lock `complete` takes. From 15 minutes after the last attempt, and only when the lookup of decision 8 answers that there is no charge, it deletes the session, so the cart can be paid again. A charge found, several, another amount, an incomplete search or a `charge_id` changes nothing and alerts the owner once; a search that keeps failing alerts after an hour | The notice "No vuelvas a pagar" had no end for a customer who was never charged |
+| 14 | The customer gets "payment pending" from 2 minutes and "payment settled" after a settlement. The second says that no charge was found, never that there was none, and asks them to answer if they see one | A charge can be listed after the settlement |
+| 15 | Only this part of the automated job is built: nothing is refunded and no `culqi_reconciliation` record is written. A charge of the deleted session listed late is adopted by the next `complete`, which recognises it by its collection; the daily report still lists it as a charge without an order or a duplicate | ADR 0009, M20 stays deferred |
+
+**Unverified.** How soon Culqi lists a new charge is still unknown (S5). The 15 minutes are an assumption: check it in the sandbox before live keys.
+
 **Spikes.** Answered: S1, S2, S4, S7, S10, S11, S13. From documentation only: most of S3 (the script is `https://3ds.culqi.com`, and the result arrives as a `message` event). S5, S6, S8, S9, S12 and S14 wait for the sandbox.
 
 **To check in the sandbox before live keys**, in this order:

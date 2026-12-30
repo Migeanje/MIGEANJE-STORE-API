@@ -11,24 +11,16 @@ import {
   findRefunds,
   isApprovedCharge,
   LOOKUP_WINDOW_MS,
-  lookupCharge,
   readCharge,
   refundState,
 } from "../../lib/culqi"
-import { collectionCreatedAt } from "./collection-time"
+import { searchCheckoutCharge } from "./charge-search"
 import { logChargeFailure } from "./log"
 import { digest, type OwnedData, ownedData } from "./session"
 
 /** An empty lookup says nothing this soon after an unanswered charge. */
 const UNTRUSTED_EMPTY_MS = 2 * 60_000
-/** Culqi dates charges with its own clock. */
-const CLOCK_MARGIN_MS = 5 * 60_000
 const CHECK_BUDGET_MS = 15_000
-
-const earliest = (...times: (number | undefined)[]) => {
-  const known = times.filter((time) => time !== undefined)
-  return known.length ? Math.min(...known) : undefined
-}
 
 export type AuthorizeDeps = {
   client: CulqiClient
@@ -130,21 +122,16 @@ export async function authorize(
   if (!isSource || typeof email !== "string" || !email) return refuse()
 
   const since = data.unknown_since ?? undefined
-  // Survives a replaced session and a process that died before saving.
-  const collectionTime = collectionCreatedAt(paymentCollectionId, Date.now())
-  const search = (unknownSince: number | undefined) => {
-    const from = earliest(collectionTime, unknownSince)
-    return lookupCharge(client, {
+  const search = (unknownSince: number | undefined) =>
+    searchCheckoutCharge(client, {
       email,
       sessionId,
       paymentCollectionId,
       amountCents,
       currency,
-      now: new Date(),
-      since: from === undefined ? undefined : new Date(from - CLOCK_MARGIN_MS),
+      unknownSince,
       deniedChargeIds: data.denied_charge_ids ?? undefined,
     })
-  }
 
   const found = await search(since)
   if (found.kind === "adopt") return captured(found.charge.id)
