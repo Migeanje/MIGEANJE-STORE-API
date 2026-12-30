@@ -202,6 +202,33 @@ describe("which sessions are settled", () => {
     expect(email).not.toHaveBeenCalled()
   })
 
+  it("says in the log why the lock was not taken", async () => {
+    const id = session()
+    busy = true
+
+    await run()
+
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(id))
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Timed-out acquiring lock."),
+    )
+  })
+
+  it("says nothing of a payment that a waiting completion then settled", async () => {
+    session()
+    search.mockResolvedValue({ kind: "unknown", reason: "several_charges" })
+    locking.execute.mockImplementationOnce(async (_key, job) => {
+      const outcome = await job()
+      world.cart.completed_at = new Date()
+      return outcome
+    })
+
+    await run()
+
+    expect(email).not.toHaveBeenCalled()
+    expect(alert).not.toHaveBeenCalled()
+  })
+
   it("reads again inside the lock", async () => {
     const id = session()
     locking.execute.mockImplementationOnce(async (_key, job) => {

@@ -6,6 +6,7 @@ import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { medusaIntegrationTestRunner } from "@medusajs/test-utils"
 import settleUnknownPayments from "../../src/jobs/settle-unknown-payments"
 import { quitRedisClient } from "../../src/lib/redis-client"
+import { runPaymentReport } from "../../src/workflows/payment-report/run"
 import {
   type Checkout,
   type CheckoutStore,
@@ -290,6 +291,53 @@ medusaIntegrationTestRunner({
         culqi.charges.push(...late)
 
         await payAgain(checkout)
+        expectRequests(1)
+      })
+
+      it.each([
+        ["without a new order", false, /Cobro sin pedido/i],
+        ["after the customer paid again", true, /Cobro doble/i],
+      ])(
+        "still reports a charge listed late %s",
+        async (_name, again, title) => {
+          const checkout = await lostWithCharge()
+          const late = culqi.charges.splice(0)
+          await age(checkout.sessionId, 16)
+          await job()
+          if (again) await payAgain(checkout)
+          culqi.charges.push(...late)
+          culqi.charges.sort((a, b) => b.at - a.at)
+
+          // Past the report's 30 minutes of grace.
+          await runPaymentReport(getContainer(), {
+            now: Date.now() + 31 * 60_000,
+          })
+
+          const reports = (
+            await notifications().listNotifications({ channel: "admin-alert" })
+          ).map((sent) => String(sent.data?.text))
+          const report = reports.find((text) =>
+            text.includes(String(late[0].body.id)),
+          )
+          expect(report).toMatch(title)
+        },
+      )
+
+      it("tells nobody about a payment that a waiting completion settles", async () => {
+        const checkout = await lostWithCharge()
+        await shop.sendClientData(checkout, { token_id: culqi.newToken() })
+        await age(checkout.sessionId, 16)
+        culqi.script("listCharges", { delayMs: 1500 })
+
+        const looking = requested("listCharges")
+        const running = job()
+        await looking
+        const response = await shop.complete(checkout)
+        await running
+
+        expect(response.data.type).toBe("order")
+        expect(await emailsAbout(checkout.sessionId)).toEqual([])
+        expect(await alertsAbout(checkout.sessionId)).toEqual([])
         expectRequests(1)
       })
 

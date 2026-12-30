@@ -3,6 +3,7 @@
  * amendment). It never charges and never refunds: all it can do to money is let
  * the customer pay again, so anything unclear stays unknown.
  */
+import { setTimeout } from "node:timers/promises"
 import type { Logger, MedusaContainer } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
 import { deletePaymentSessionsWorkflow } from "@medusajs/medusa/core-flows"
@@ -40,6 +41,8 @@ const SEARCH_ALERT_AFTER_MS = 60 * 60_000
 const LOOKBACK_MS = 30 * 24 * 60 * 60_000
 // A completion holds the lock: the next run will find out how it ended.
 const LOCK_TIMEOUT_SECONDS = 1
+/** Core's `acquireLockStep` tries a taken lock again every 300 ms. */
+const LET_COMPLETION_IN_MS = 500
 
 /** When each session's search began to fail, in this process. */
 const failingSince = new Map<string, number>()
@@ -219,27 +222,50 @@ async function report(deps: Deps, outcome: Outcome): Promise<void> {
   await email(deps, payment, "pending")
 }
 
-async function settle(deps: Deps, sessionId: string): Promise<void> {
-  // The first read only says which cart to lock.
-  const payment = await readUnknownPayment(deps.query, sessionId)
-  if (!payment) return
+/** Runs `work` under the cart's lock; `undefined` when it cannot be taken. */
+async function underCartLock<T>(
+  { container, logger }: Deps,
+  { cartId, sessionId }: UnknownPayment,
+  work: () => Promise<T>,
+): Promise<T | undefined> {
   let locked = false
-  let outcome: Outcome | undefined
   try {
-    outcome = await deps.container.resolve(Modules.LOCKING).execute(
+    return await container.resolve(Modules.LOCKING).execute(
       // The key `completeCartWorkflow` locks.
-      payment.cartId,
+      cartId,
       () => {
         locked = true
-        return decide(deps, sessionId)
+        return work()
       },
       { timeout: LOCK_TIMEOUT_SECONDS },
     )
   } catch (error) {
     if (locked) throw error
-    return
+    logger.warn(
+      `settle_unknown_payment_not_locked ${JSON.stringify({ session_id: sessionId, error: (error as Error).message })}`,
+    )
+    return undefined
   }
-  if (outcome) await report(deps, outcome)
+}
+
+async function settle(deps: Deps, sessionId: string): Promise<void> {
+  // The first read only says which cart to lock.
+  const payment = await readUnknownPayment(deps.query, sessionId)
+  if (!payment) return
+  const outcome = await underCartLock(deps, payment, () =>
+    decide(deps, sessionId),
+  )
+  if (!outcome) return
+  if (outcome.kind === "kept") {
+    // A completion that waited for the lock may place the order now: let it in
+    // first, then tell only of what is still unknown.
+    await setTimeout(LET_COMPLETION_IN_MS)
+    const still = await underCartLock(deps, payment, () =>
+      readUnknownPayment(deps.query, sessionId),
+    )
+    if (!still) return
+  }
+  await report(deps, outcome)
 }
 
 /** Does nothing without a Culqi provider. */

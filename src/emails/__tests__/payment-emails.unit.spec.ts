@@ -24,7 +24,7 @@ describe("paymentSettledEmail", () => {
 
     expect(email.subject).toBe("Ya puedes volver a pagar en Migeanje")
     for (const body of [email.html, email.text]) {
-      expect(body).toContain("no encontramos ningún cargo")
+      expect(body).toContain("no encontramos ningún cobro vigente")
       expect(body).toContain("en el mismo dispositivo")
       expect(body).toContain("responde a este correo")
       // Never that there certainly was none.

@@ -18,7 +18,7 @@ export const paymentSettledEmail = ({ baseUrl }: { baseUrl: string }) =>
     subject: "Ya puedes volver a pagar en Migeanje",
     title: "Ya puedes volver a pagar",
     paragraphs: [
-      "Revisamos el pago que quedó sin confirmar y no encontramos ningún cargo. Puedes intentar pagar de nuevo.",
+      "Revisamos el pago que quedó sin confirmar y no encontramos ningún cobro vigente. Puedes intentar pagar de nuevo.",
       "Abre el enlace en el mismo dispositivo y navegador en el que hiciste tu compra.",
       "Si ves un cargo de esta compra en tu tarjeta o en tu estado de cuenta, responde a este correo antes de volver a pagar.",
     ],
