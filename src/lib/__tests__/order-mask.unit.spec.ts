@@ -23,6 +23,15 @@ describe("maskRecipient (S13.4, F1 rule)", () => {
     }
   })
 
+  it("shows only the letters of the first word, and never an email", () => {
+    expect(maskRecipient("Ana,Pérez", "Pérez")).toBe("Ana P.")
+    expect(maskRecipient("Ana-María", "Pérez")).toBe("Ana-María P.")
+    expect(maskRecipient("D'Angelo", "Pérez")).toBe("D'Angelo P.")
+    expect(maskRecipient("ana.perez@mail.com", "Pérez")).toBeNull()
+    expect(maskRecipient("987654321", "Pérez")).toBeNull()
+    expect(maskRecipient("Ana", "@perez")).toBe("Ana")
+  })
+
   it("does not split a surrogate pair", () => {
     expect(maskRecipient("Ana", "𠮷田")).toBe("Ana 𠮷.")
   })

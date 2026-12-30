@@ -1,3 +1,4 @@
+import { allowAgainIn } from "../../lib/throttle"
 import canceled, {
   config as canceledConfig,
 } from "../procurement-order-canceled"
@@ -31,6 +32,7 @@ const args = { event: { data: { id: "order_1" } }, container } as never
 const NUMBER = "MG-2026-000412"
 
 beforeEach(() => {
+  allowAgainIn("procurement-no-offer:order_1", 0)
   mockSend.mockReset().mockResolvedValue(undefined)
   mockOnce.mockReset()
   mockCreate.mockReset().mockResolvedValue({
@@ -199,6 +201,40 @@ describe("order.placed subscriber, delivery estimate (S13.6, S13.7)", () => {
       "delivery-estimate-failed:order_1",
       expect.stringContaining(`Pedido ${NUMBER}`),
     )
+  })
+
+  it("is frozen although the no-offer alert cannot be delivered", async () => {
+    mockCreate.mockResolvedValue({
+      result: {
+        order_number: NUMBER,
+        unserved_lines: 1,
+        missing_holiday_years: [],
+      },
+    })
+    mockSend.mockRejectedValue(new Error("Telegram down"))
+
+    await expect(placed(args)).rejects.toThrow("Telegram down")
+
+    expect(mockFreeze).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not repeat a delivered no-offer alert on its redeliveries", async () => {
+    mockCreate.mockResolvedValue({
+      result: {
+        order_number: NUMBER,
+        unserved_lines: 1,
+        missing_holiday_years: [],
+      },
+    })
+    mockSend.mockRejectedValueOnce(new Error("Telegram down"))
+    mockFreeze.mockRejectedValue(new Error("database down"))
+
+    for (let delivery = 0; delivery < 3; delivery++) {
+      await expect(placed(args)).rejects.toThrow()
+    }
+
+    // The first one failed, the second one arrived.
+    expect(mockSend).toHaveBeenCalledTimes(2)
   })
 
   it("is left for the redelivery when the items fail", async () => {

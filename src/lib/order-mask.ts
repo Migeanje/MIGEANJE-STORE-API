@@ -3,6 +3,13 @@
  * code points, so a surrogate pair is never split.
  */
 
+/** The letters a word starts with; none for an email typed as a name. */
+const leadingLetters = (value: string | null | undefined): string => {
+  const [word] = (value ?? "").trim().split(/\s+/)
+  if (word.includes("@")) return ""
+  return word.match(/^\p{L}[\p{L}\p{M}'’-]*/u)?.[0] ?? ""
+}
+
 /**
  * "Ana P.": the first word of the first name and the initial of the last name.
  * Null without a first name.
@@ -11,9 +18,9 @@ export const maskRecipient = (
   firstName: string | null | undefined,
   lastName: string | null | undefined,
 ): string | null => {
-  const [first] = (firstName ?? "").trim().split(/\s+/)
+  const first = leadingLetters(firstName)
   if (!first) return null
-  const [initial] = (lastName ?? "").trim()
+  const [initial] = leadingLetters(lastName)
   return initial ? `${first} ${initial}.` : first
 }
 

@@ -533,6 +533,42 @@ medusaIntegrationTestRunner({
         expect(alerts[0]).not.toContain(o.email)
       })
 
+      it("freezes the longest lead time of lines with different ones", async () => {
+        const o = await order()
+        const offers = await procurement().createOffer({
+          supplier_id: supplierId,
+          lead_time_min_days: 5,
+          lead_time_max_days: 6,
+          priority: 0,
+        })
+        const other = await procurement().createOffer({
+          supplier_id: supplierId,
+          lead_time_min_days: 2,
+          lead_time_max_days: 9,
+          priority: 0,
+        })
+        const { items } = await procurement().createItems(
+          [offers, other].map((offer, index) => ({
+            line_item_id: `ordli_${o.id}_${index}`,
+            supplier_offer_id: offer.id,
+            quantity: 1,
+            expected_by: "2027-01-15",
+          })),
+        )
+        await link().create(
+          items.map((item) => ({
+            [Modules.ORDER]: { order_id: o.id },
+            [PROCUREMENT_MODULE]: { procurement_item_id: item.id },
+          })),
+        )
+
+        await placed(o)
+
+        expect((await detail(o)).delivery_estimate).toEqual(
+          await expected(o.createdAt, undefined, { min: 5, max: 9 }),
+        )
+      })
+
       it("writes none for a canceled order or one without a shipping option", async () => {
         const canceled = await order()
         await handled("order.canceled", () =>
