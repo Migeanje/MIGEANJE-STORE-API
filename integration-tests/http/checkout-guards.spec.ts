@@ -398,11 +398,17 @@ medusaIntegrationTestRunner({
 
           expect(response.status).toBe(200)
           expect(response.data.type).toBe("order")
+          // The runner resets the database between tests, which can cut off the
+          // `order.placed` subscriber of an earlier order and alert about it.
+          const ipAlerts = () =>
+            telegramMessages.filter(({ text }) =>
+              text.includes("IP de cliente"),
+            )
           const deadline = Date.now() + 10_000
-          while (telegramMessages.length === 0 && Date.now() < deadline) {
+          while (ipAlerts().length === 0 && Date.now() < deadline) {
             await new Promise((done) => setTimeout(done, 50))
           }
-          expect(telegramMessages).toEqual([
+          expect(ipAlerts()).toEqual([
             {
               chat_id: "-1000000000001",
               text: expect.stringContaining("sin una IP de cliente válida"),
